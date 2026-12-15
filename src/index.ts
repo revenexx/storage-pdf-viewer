@@ -31,9 +31,20 @@ const NARROW = 760
 type Tab = 'pages' | 'contents' | 'search' | 'saved'
 type Reason = FlipbookEvents['error']['reason']
 
+type Listener<K extends keyof FlipbookEvents> = (this: RxFlipbook, event: CustomEvent<FlipbookEvents[K]>) => unknown
+
+/** The events of the viewer with their details, next to those of every element. */
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
+export interface RxFlipbook {
+  addEventListener<K extends keyof FlipbookEvents>(type: K, listener: Listener<K>, options?: boolean | AddEventListenerOptions): void
+  addEventListener<K extends keyof HTMLElementEventMap>(type: K, listener: (this: HTMLElement, event: HTMLElementEventMap[K]) => unknown, options?: boolean | AddEventListenerOptions): void
+  addEventListener(type: string, listener: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void
+}
+
 /** Lets the module be imported on a server, where there is no HTMLElement. */
 const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as typeof HTMLElement
 
+// eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class RxFlipbook extends Base {
   static readonly observedAttributes = ['src', 'page', 'mode', 'flip', 'lang', 'target', 'editable']
 
@@ -597,7 +608,7 @@ export class RxFlipbook extends Base {
       return
     }
     const shown = this.#hits.slice(0, 300)
-    panel.replaceChildren(h('p', { class: 'note', role: 'status' }, `${this.#hits.length} ${this.#t.results}${this.#searchFailed ? `. ${this.#t.searchFailed}` : ''}`), ...shown.map((hit, index) =>
+    panel.replaceChildren(h('p', { class: 'note', role: 'status' }, `${this.#hits.length} ${this.#hits.length === 1 ? this.#t.result : this.#t.results}${this.#searchFailed ? `. ${this.#t.searchFailed}` : ''}`), ...shown.map((hit, index) =>
       h('button', { 'type': 'button', 'class': 'row', 'data-hit': index, 'aria-current': index === this.#hit, 'onclick': () => this.#openHit(index) },
         h('span', {}, hit.before ? `${hit.before} ` : '', h('mark', {}, hit.match), hit.after ? ` ${hit.after}` : ''), h('small', {}, String(hit.page)))))
   }

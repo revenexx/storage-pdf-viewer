@@ -10,9 +10,15 @@
   },
   "keywords": [
     "web-component",
+    "custom-element",
     "pdf",
     "flipbook",
+    "page-flip",
     "catalog",
+    "catalogue",
+    "viewer",
+    "nuxt",
+    "vue",
     "revenexx"
   ],
   "sideEffects": [
@@ -38,7 +44,7 @@
   ],
   "scripts": {
     "build": "unbuild",
-    "dev": "vitest",
+    "dev": "vite playground",
     "lint": "eslint .",
     "lint:fix": "eslint . --fix",
     "test": "vitest run",
