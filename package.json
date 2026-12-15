@@ -1,0 +1,80 @@
+{
+  "name": "@revenexx/storage-pdf-viewer",
+  "version": "0.0.0",
+  "description": "Framework-agnostic <rx-flipbook> web component: a PDF from revenexx storage as a flipbook, with search, article marks and an article list.",
+  "type": "module",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/revenexx/storage-pdf-viewer.git"
+  },
+  "keywords": [
+    "web-component",
+    "pdf",
+    "flipbook",
+    "catalog",
+    "revenexx"
+  ],
+  "sideEffects": [
+    "./dist/index.mjs"
+  ],
+  "main": "./dist/index.mjs",
+  "module": "./dist/index.mjs",
+  "types": "./dist/index.d.mts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.mts",
+      "import": "./dist/index.mjs"
+    },
+    "./nuxt": {
+      "types": "./dist/nuxt.d.mts",
+      "import": "./dist/nuxt.mjs"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "THIRD-PARTY.md"
+  ],
+  "scripts": {
+    "build": "unbuild",
+    "dev": "vitest",
+    "lint": "eslint .",
+    "lint:fix": "eslint . --fix",
+    "test": "vitest run",
+    "test:browser": "vitest run --config vitest.browser.config.ts",
+    "test:types": "tsc --noEmit",
+    "prepack": "unbuild",
+    "changeset": "changeset",
+    "version": "changeset version",
+    "release": "pnpm build && changeset publish"
+  },
+  "peerDependencies": {
+    "@nuxt/kit": ">=3.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@nuxt/kit": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@changesets/cli": "^3.0.3",
+    "@nuxt/kit": "^4.0.0",
+    "@nuxt/schema": "^4.0.0",
+    "@types/node": "^22.0.0",
+    "eslint": "^10.15.0",
+    "jsdom": "^31.0.1",
+    "playwright-core": "1.57.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.0.0",
+    "unbuild": "^3.0.0",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.0"
+  },
+  "publishConfig": {
+    "registry": "https://registry.npmjs.org",
+    "access": "public",
+    "provenance": true
+  },
+  "packageManager": "pnpm@10.23.0"
+}
