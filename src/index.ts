@@ -50,6 +50,8 @@ export class RxFlipbook extends Base {
   #resize: ResizeObserver | undefined
   #size = ''
   #wasNarrow = false
+  #reported = ''
+  #started = false
   #run = 0
 
   #page = 1
@@ -92,8 +94,11 @@ export class RxFlipbook extends Base {
   /** Articles by number. May grow while the reader turns pages. */
   get articles(): Record<string, Article> { return this.#articles }
   set articles(articles: Record<string, Article>) {
+    const before = this.#articles
     this.#articles = articles ?? {}
     this.#redraw()
+    const mark = this.#popMark
+    if (mark && JSON.stringify(before[mark.sku]) !== JSON.stringify(this.#articles[mark.sku])) this.#refreshPop(mark)
   }
 
   get page(): number { return this.#page }
@@ -115,9 +120,17 @@ export class RxFlipbook extends Base {
       this.#page = to
       return
     }
+    // A host that keeps the page in its address or state sends back what it was
+    // told. That must not end the next turn, which may be running already.
+    if (!this.pages.includes(to)) this.#go(to)
+  }
+
+  #go(page: number): void {
+    const to = Math.min(Math.max(1, page), this.pageCount)
     // First end a running turn: only then the open pages are the real ones.
     this.#book.settle()
     if (this.pages.includes(to)) return
+    this.#keepFocus()
     if (this.#book.shown) {
       this.#book.go(to)
       return
@@ -147,8 +160,12 @@ export class RxFlipbook extends Base {
     const work = async (): Promise<void> => {
       for (let index = blocks.shift(); index !== undefined && run === this.#searchRun; index = blocks.shift()) {
         const hits: Hit[] = []
-        for (let page = index * block + 1; page <= Math.min((index + 1) * block, source.pageCount); page++) {
-          hits.push(...findOnPage(page, await source.words(page).catch(() => { failed = true; return [] }), this.#query))
+        try {
+          for (let page = index * block + 1; page <= Math.min((index + 1) * block, source.pageCount); page++) {
+            hits.push(...findOnPage(page, await source.words(page), this.#query))
+          }
+        } catch {
+          failed = true
         }
         found[index] = hits
       }
@@ -165,8 +182,6 @@ export class RxFlipbook extends Base {
   // ---- life cycle -------------------------------------------------------------
 
   connectedCallback(): void {
-    const attribute = Number(this.getAttribute('page'))
-    if (attribute >= 1) this.#page = Math.round(attribute)
     // What the host set before the element was defined hides our setters.
     for (const name of ['marks', 'articles', 'page'] as const) {
       const own = Object.getOwnPropertyDescriptor(this, name)
@@ -174,7 +189,9 @@ export class RxFlipbook extends Base {
       delete (this as Partial<RxFlipbook>)[name]
       Object.assign(this, { [name]: own.value })
     }
-    this.#page = this.#linked() ?? this.#page
+    // Moved to another place of the page, it stays where the reader was.
+    if (!this.#started) this.#page = this.#linked() ?? this.#page
+    this.#started = true
     this.#build()
     this.#resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.#resized())
     this.#resize?.observe(this)
@@ -197,7 +214,11 @@ export class RxFlipbook extends Base {
   }
 
   attributeChangedCallback(name: string, before: string | null, after: string | null): void {
-    if (!this.isConnected || before === after || !this.#ui.root) return
+    if (before === after) return
+    if (!this.isConnected || !this.#ui.root) {
+      if (name === 'page' || (name === 'src' && before !== null)) this.#page = this.#startPage()
+      return
+    }
     if (name === 'page') this.goTo(Number(after))
     else if (name === 'target') this.#redraw()
     else if (name === 'mode' || name === 'flip') {
@@ -205,14 +226,17 @@ export class RxFlipbook extends Base {
       this.#show(true)
       this.#changed()
     } else {
-      if (name === 'src') this.#page = Math.max(1, Math.round(Number(this.getAttribute('page')) || 1))
+      if (name === 'src') this.#page = this.#startPage()
       this.#build()
       void this.#load()
     }
   }
 
+  #startPage(): number { return Math.max(1, Math.round(Number(this.getAttribute('page')) || 1)) }
+
   async #load(): Promise<void> {
     const run = ++this.#run
+    this.#reported = ''
     this.#source = undefined
     this.#outline = undefined
     this.#searchRun++
@@ -252,7 +276,7 @@ export class RxFlipbook extends Base {
 
   get #t(): Messages { return messages(this.getAttribute('lang') || this.closest('[lang]')?.getAttribute('lang') || document.documentElement.lang) }
 
-  get #editable(): boolean { return this.hasAttribute('editable') }
+  get #editable(): boolean { return this.hasAttribute('editable') && this.getAttribute('editable') !== 'false' }
 
   #narrow(): boolean { return this.clientWidth > 0 && this.clientWidth < NARROW }
 
@@ -283,6 +307,7 @@ export class RxFlipbook extends Base {
 
   #setZoom(zoom: number): void {
     this.#zoom = zoom
+    this.#keepFocus()
     this.#closePop()
     this.#show()
     this.#drawBar()
@@ -290,8 +315,12 @@ export class RxFlipbook extends Base {
 
   #resized(): void {
     const size = `${this.clientWidth}x${this.clientHeight}`
-    // Hidden, for example in a closed tab: nothing to lay out yet.
-    if (size === this.#size || !this.clientWidth) return
+    if (size === this.#size) return
+    // Hidden, for example in a closed tab: laid out when it is shown again.
+    if (!this.clientWidth) {
+      this.#size = ''
+      return
+    }
     this.#size = size
     this.#closePop()
     if (this.#wasNarrow !== this.#narrow()) {
@@ -306,6 +335,7 @@ export class RxFlipbook extends Base {
   }
 
   #fit(): void {
+    if (!this.clientWidth) return
     if (this.#book?.shown) this.#book.resize(this.#isSingle())
     if (this.#desk?.shown) this.#desk.zoom(this.#zoom)
   }
@@ -315,7 +345,10 @@ export class RxFlipbook extends Base {
     this.#drawBar()
     this.#drawList()
     this.#markCurrent()
-    this.#emit('page-change', { page: this.#page, pages: this.pages })
+    const pages = this.pages
+    if (this.#reported === pages.join()) return
+    this.#reported = pages.join()
+    this.#emit('page-change', { page: this.#page, pages })
   }
 
   #redraw(): void {
@@ -353,17 +386,17 @@ export class RxFlipbook extends Base {
     }, icon('search'), query)
     const page = h('input', {
       'type': 'text', 'inputmode': 'numeric', 'aria-label': t.page,
-      'onchange': () => { this.goTo(parseInt(page.value, 10)); this.#drawBar() },
+      'onchange': () => { const to = parseInt(page.value, 10); if (to) this.#go(to); this.#drawBar() },
       'onfocus': () => page.select(),
     })
 
     ui.sideButton = button('panel', t.toggleSide, () => { this.#side = !this.#side; if (this.#narrow()) this.#list = false; this.#layout() })
     ui.page = page
     ui.count = h('span')
-    ui.first = button('first', t.first, () => this.goTo(1), 'wide')
+    ui.first = button('first', t.first, () => this.#go(1), 'wide')
     ui.prev = button('prev', t.previous, () => this.#step(-1))
     ui.next = button('next', t.next, () => this.#step(1))
-    ui.last = button('last', t.last, () => this.goTo(this.pageCount), 'wide')
+    ui.last = button('last', t.last, () => this.#go(this.pageCount), 'wide')
     ui.out = button('minus', t.zoomOut, () => this.#zoomBy(-1), 'medium')
     ui.zoom = h('button', { 'type': 'button', 'class': 'zoom medium', 'title': t.fit, 'onclick': () => this.#setZoom(1) })
     ui.in = button('plus', t.zoomIn, () => this.#zoomBy(1))
@@ -388,7 +421,7 @@ export class RxFlipbook extends Base {
     ui.view = h('div', { class: 'view' })
     ui.state = h('div', { class: 'state', role: 'status' })
     ui.reopen = h('button', { type: 'button', class: 'button reopen', onclick: () => { this.#list = true; if (this.#narrow()) this.#side = false; this.#layout() } }, icon('tag'), t.openArticles)
-    ui.stage = h('div', { class: 'stage' },
+    ui.stage = h('div', { class: 'stage', tabindex: -1 },
       ui.view, ui.state,
       h('button', { 'type': 'button', 'class': 'turn turn--prev', 'aria-label': t.previous, 'onclick': () => this.#step(-1) }, icon('prev')),
       h('button', { 'type': 'button', 'class': 'turn turn--next', 'aria-label': t.next, 'onclick': () => this.#step(1) }, icon('next')),
@@ -463,6 +496,8 @@ export class RxFlipbook extends Base {
     for (const turn of this.#root.querySelectorAll<HTMLButtonElement>('.turn')) turn.disabled = turn.classList.contains('turn--prev') ? start : end
     ;(ui.zoom as HTMLElement).textContent = `${Math.round(this.#zoom * 100)} %`
     ;(ui.out as HTMLButtonElement).disabled = this.#zoom === ZOOMS[0]
+    // A phone has no room for it, but a way back is needed.
+    ui.out?.classList.toggle('medium', this.#zoom === ZOOMS[0])
     ;(ui.in as HTMLButtonElement).disabled = this.#zoom === ZOOMS[ZOOMS.length - 1]
     ui.single?.setAttribute('aria-pressed', String(this.#isSingle()))
     ui.spread?.setAttribute('aria-pressed', String(!this.#isSingle()))
@@ -478,7 +513,7 @@ export class RxFlipbook extends Base {
     this.#book.settle()
     const pages = this.pages
     const to = direction === 1 ? (pages[pages.length - 1] as number) + 1 : (pages[0] as number) - 1
-    if (to >= 1 && to <= this.pageCount) this.goTo(to)
+    if (to >= 1 && to <= this.pageCount) this.#go(to)
   }
 
   #zoomBy(direction: 1 | -1): void {
@@ -571,7 +606,7 @@ export class RxFlipbook extends Base {
     const hit = this.#hits[index]
     if (!hit) return
     this.#hit = index
-    this.goTo(hit.page)
+    this.#go(hit.page)
     this.#book.draw()
     this.#desk.draw()
     if (hit.rects[0]) this.#desk.reveal(hit.page, hit.rects[0])
@@ -583,7 +618,7 @@ export class RxFlipbook extends Base {
   }
 
   #jump(page: number): void {
-    this.goTo(page)
+    this.#go(page)
     if (this.#narrow()) {
       this.#side = false
       this.#layout()
@@ -710,6 +745,21 @@ export class RxFlipbook extends Base {
     pop.querySelector<HTMLElement>('.button')?.focus({ preventScroll: true })
   }
 
+  /** Its article became known while it was open. */
+  #refreshPop(mark: Mark): void {
+    const typed = this.#ui.pop?.querySelector<HTMLInputElement>('.quantity')
+    const anchor = (this.#book.shown ? this.#book : this.#desk).spot(mark)
+    if (!anchor) return
+    this.#openPop(mark, anchor)
+    const quantity = this.#ui.pop?.querySelector<HTMLInputElement>('.quantity')
+    if (typed && quantity && typed.value !== typed.defaultValue) quantity.value = typed.value
+  }
+
+  /** The mark or the box that has the focus is about to go: keys must still arrive. */
+  #keepFocus(): void {
+    if (this.#root.activeElement?.closest('.view, .pop')) this.#ui.stage?.focus({ preventScroll: true })
+  }
+
   #closePop(focus = false): void {
     this.#ui.pop?.remove()
     if (focus && this.#popMark) (this.#book.shown ? this.#book : this.#desk).spot(this.#popMark)?.focus({ preventScroll: true })
@@ -734,6 +784,10 @@ export class RxFlipbook extends Base {
     stage.addEventListener('pointerup', (event) => {
       const start = down
       down = undefined
+      const across = start ? event.clientX - start.x : 0
+      // The book turns by itself; without the curl a swipe is ours.
+      if (start && event.pointerType === 'touch' && this.#zoom === 1 && !this.#book.shown && !this.#editable
+        && Math.abs(across) >= 30 && Math.abs(across) > Math.abs(event.clientY - start.y)) return this.#step(across < 0 ? 1 : -1)
       if (!start?.mark || Math.hypot(event.clientX - start.x, event.clientY - start.y) > 6) return
       const anchor = (event.target as Element).closest('.mark')
       if (anchor && markOf(anchor) === start.mark) this.#activate(start.mark, anchor)
@@ -762,6 +816,8 @@ export class RxFlipbook extends Base {
     stage.addEventListener('pointerdown', (event) => {
       if (event.pointerType !== 'touch') return
       touches.set(event.pointerId, event)
+      if (touches.size < 2) return
+      down = undefined
       if (touches.size === 2) distance = spread()
     })
     stage.addEventListener('pointermove', (event) => {
@@ -806,7 +862,7 @@ export class RxFlipbook extends Base {
     const actions: Record<string, () => void> = {
       'ArrowRight': () => this.#step(1), 'PageDown': () => this.#step(1),
       'ArrowLeft': () => this.#step(-1), 'PageUp': () => this.#step(-1),
-      'Home': () => this.goTo(1), 'End': () => this.goTo(this.pageCount),
+      'Home': () => this.#go(1), 'End': () => this.#go(this.pageCount),
       '+': () => this.#zoomBy(1), '-': () => this.#zoomBy(-1), '0': () => this.#setZoom(1),
     }
     const action = actions[event.key]

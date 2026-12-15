@@ -38,7 +38,7 @@ The PDF must have been rendered once: `POST /v1/assets/{id}/document`.
 | `target` | article number to highlight |
 | `lang` | `en` or `de`; default: the language of the page |
 | `storage-key` | name under which saved pages are kept; default: the address |
-| `editable` | marks can be drawn and selected, see below |
+| `editable` | marks can be drawn and selected, see below; `editable="false"` is off |
 
 ## Properties
 
@@ -53,7 +53,7 @@ viewer.linkFor = page => `https://shop.example.com/catalogue/2027?page=${page}`
 
 - Positions are relative to the page, 0 to 1, from the top left.
 - Set `articles` again whenever you know more, for example after `page-change`.
-- `renewSrc` is asked when a signed address ran out while the viewer is open.
+- `renewSrc` is asked when a signed address ran out while the viewer is open, at most every 30 seconds.
 - Without `linkFor` the copied link ends in `#p=50`, and a viewer on that page opens it.
   This wins over `page`.
 - Only `http` and `https` addresses in `url` are opened and reported.
@@ -64,7 +64,7 @@ viewer.linkFor = page => `https://shop.example.com/catalogue/2027?page=${page}`
 | Event | Detail |
 |---|---|
 | `ready` | `pageCount` |
-| `page-change` | `page`, `pages` |
+| `page-change` | `page`, `pages`. Also once before `ready`, for the first page |
 | `article-open` | `sku`, `page`, `url`. Opens `url` unless you call `preventDefault()` |
 | `add-to-cart` | `sku`, `quantity`, `page` |
 | `mark-select` | `mark` (editable) |

@@ -6,6 +6,8 @@ export class SourceError extends Error {
   }
 }
 
+const RENEW_PAUSE_MS = 30_000
+
 /**
  * The files of one rendered PDF. `src` is the delivery address of the asset,
  * signed or not. A signature covers the path, so one address serves every file;
@@ -17,6 +19,7 @@ export class DocumentSource {
   #version = 0
   #blocks = new Map<number, Promise<Record<string, Word[]>>>()
   #renewing: Promise<boolean> | undefined
+  #renewedAt = -Infinity
 
   constructor(private src: string, private readonly renew?: () => Promise<string> | undefined) {}
 
@@ -59,27 +62,22 @@ export class DocumentSource {
    */
   show(image: HTMLImageElement, address: () => string, failed?: () => void): void {
     let used = this.#version
-    let renewed = false
     const load = () => {
       used = this.#version
       image.src = address()
     }
-    image.addEventListener('load', () => { renewed = false })
-    image.addEventListener('error', () => void (async () => {
-      if (used === this.#version) {
-        if (renewed) return failed?.()
-        renewed = true
-      }
-      if (await this.#refresh(used)) load()
-      else failed?.()
-    })())
+    image.addEventListener('error', () => void this.#refresh(used).then(newer => newer ? load() : failed?.()))
     load()
   }
 
   /** True when there is a newer address than the one that was used. */
   async #refresh(used: number): Promise<boolean> {
     if (used !== this.#version) return true
-    this.#renewing ??= (async () => {
+    if (this.#renewing) return this.#renewing
+    // A fresh address that fails has not run out. Something else is wrong, and
+    // asking the host again for every file would not help.
+    if (!this.renew || Date.now() - this.#renewedAt < RENEW_PAUSE_MS) return false
+    this.#renewing = (async () => {
       try {
         const src = await this.renew?.()
         if (!src) return false
@@ -89,6 +87,7 @@ export class DocumentSource {
       } catch {
         return false
       } finally {
+        this.#renewedAt = Date.now()
         this.#renewing = undefined
       }
     })()

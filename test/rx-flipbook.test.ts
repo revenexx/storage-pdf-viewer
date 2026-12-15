@@ -78,8 +78,10 @@ describe('pages', () => {
   })
 
   it('asks for files of the revision in the manifest, never for the PDF', async () => {
-    const element = await open({ page: '2' })
-    const images = all(element, '.desk img').map(image => new URL((image as HTMLImageElement).src))
+    const source = vi.spyOn(HTMLImageElement.prototype, 'src', 'set')
+    await open({ page: '2' })
+    const images = source.mock.calls.map(([address]) => new URL(address))
+    source.mockRestore()
     expect(images.length).toBeGreaterThan(0)
     for (const url of [...images, ...requests]) expect(url.searchParams.get('d')).toBeTruthy()
     for (const url of images) expect(url.searchParams.get('v')).toBe('r1')

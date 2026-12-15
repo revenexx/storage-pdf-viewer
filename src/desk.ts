@@ -7,6 +7,7 @@ export class Desk {
   #scroller: HTMLElement | undefined
   #sheets: Sheet[] = []
   #pages: number[] = []
+  #stopDrawing: (() => void) | undefined
 
   constructor(
     private readonly host: HTMLElement,
@@ -35,6 +36,7 @@ export class Desk {
   }
 
   hide(): void {
+    this.#stopDrawing?.()
     this.#scroller?.remove()
     this.#scroller = undefined
     this.#sheets = []
@@ -113,7 +115,7 @@ export class Desk {
     const box = sheet.box
     box.classList.add('sheet__box--draw')
     box.addEventListener('pointerdown', (down) => {
-      if (down.button !== 0 || (down.target as Element).closest('.mark')) return
+      if (down.button !== 0 || !down.isPrimary || this.#stopDrawing || (down.target as Element).closest('.mark')) return
       const bounds = box.getBoundingClientRect()
       const at = (event: PointerEvent) => [
         Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)),
@@ -124,21 +126,32 @@ export class Desk {
       box.append(frame)
       let rect: Rect = { x: startX, y: startY, w: 0, h: 0 }
       const move = (event: PointerEvent) => {
+        if (event.pointerId !== down.pointerId) return
         const [x, y] = at(event)
         rect = { x: Math.min(x, startX), y: Math.min(y, startY), w: Math.abs(x - startX), h: Math.abs(y - startY) }
         place(frame, rect)
       }
-      const stop = (event: Event) => {
+      const end = () => {
         window.removeEventListener('pointermove', move)
         window.removeEventListener('pointerup', stop)
         window.removeEventListener('pointercancel', stop)
+        window.removeEventListener('pointerdown', second)
         frame.remove()
+        this.#stopDrawing = undefined
+      }
+      // A second finger means zooming, and another page ends the drawing too.
+      const second = (event: PointerEvent) => { if (event.pointerId !== down.pointerId) end() }
+      const stop = (event: PointerEvent) => {
+        if (event.pointerId !== down.pointerId) return
+        end()
         // A click without a drag is no mark.
         if (event.type === 'pointerup' && rect.w * bounds.width >= 6 && rect.h * bounds.height >= 4) this.onDraw?.(sheet.page, rect)
       }
       window.addEventListener('pointermove', move)
       window.addEventListener('pointerup', stop)
       window.addEventListener('pointercancel', stop)
+      window.addEventListener('pointerdown', second, true)
+      this.#stopDrawing = end
       down.preventDefault()
     })
   }

@@ -46,7 +46,7 @@ h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 .row span:first-child{flex:1;min-width:0;overflow-wrap:anywhere}
 .row small{color:var(--_muted);font-variant-numeric:tabular-nums}
 .row mark{background:color-mix(in srgb,var(--_accent) 30%,transparent);color:inherit}
-.stage{grid-area:stage;position:relative;min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:pan-y}
+.stage{grid-area:stage;position:relative;min-width:0;min-height:0;display:grid;place-items:center;overflow:hidden;touch-action:pan-y;outline:0}
 .view{position:absolute;inset:0 46px;display:grid;place-items:center}
 .turn{position:absolute;top:0;bottom:0;width:42px;display:grid;place-items:center;border-radius:8px;z-index:3}
 .turn:hover:not(:disabled){background:color-mix(in srgb,var(--_text) 8%,transparent)}
@@ -57,15 +57,15 @@ h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 .book{position:relative;box-shadow:none}
 .sheet{background:#fff;overflow:hidden;position:relative}
 .sheet__box{position:absolute;inset:0;margin:auto}
-.sheet img{position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
+.sheet img{color:transparent;position:absolute;inset:0;width:100%;height:100%;display:block;user-select:none;-webkit-user-drag:none}
 .overlay{position:absolute;inset:0;pointer-events:none}
 .mark{position:absolute;border-radius:3px;pointer-events:auto;cursor:pointer;transition:box-shadow .12s,background-color .12s;box-shadow:0 0 0 1px color-mix(in srgb,var(--_accent) 35%,transparent)}
 .mark:hover,.mark--hot,.mark--target,.mark:focus-visible{box-shadow:0 0 0 2px var(--_accent);background:color-mix(in srgb,var(--_accent) 16%,transparent)}
 .mark--unknown{box-shadow:0 0 0 2px #d1242f;background:rgba(209,36,47,.12)}
 .hit{position:absolute;background:rgba(255,213,0,.45);mix-blend-mode:multiply;border-radius:2px}
 .hit--active{background:rgba(255,140,0,.6)}
-.desk{position:absolute;inset:0;overflow:auto;display:flex;outline:0;touch-action:pan-x pan-y}
-.desk--zoomed{overscroll-behavior:contain}
+.desk{position:absolute;inset:0;overflow:auto;display:flex;outline:0;touch-action:pan-y}
+.desk--zoomed{touch-action:pan-x pan-y;overscroll-behavior:contain}
 .desk__row{display:flex;margin:auto;position:relative;flex:none}
 .desk .sheet{flex:none}
 .desk--panning,.desk--panning *{cursor:grabbing!important}

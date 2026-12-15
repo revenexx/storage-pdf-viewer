@@ -7,6 +7,8 @@ export class FakeStorage {
   /** The only signature that is accepted; null accepts all. */
   signature: string | null = null
   brokenPage = 0
+  brokenThumb = 0
+  requests: string[] = []
   brokenText = false
   base = ''
   #server: Server | undefined
@@ -23,11 +25,13 @@ export class FakeStorage {
       const send = (status: number, type = 'text/plain', body = '') => response.writeHead(status, { 'content-type': type, 'cache-control': 'no-store' }).end(body)
       if (url.pathname === '/viewer.js') return send(200, 'text/javascript', viewer)
       const kind = url.searchParams.get('d')
+      const n = Number(url.searchParams.get('n'))
       if (!kind) {
         return send(200, 'text/html', '<!doctype html><html lang="en"><meta name="viewport" content="width=device-width"><body style="margin:0"><div id="box" style="height:600px"></div><div style="height:3000px">below</div>')
       }
+      if (kind === 'thumb' && n === this.brokenThumb) return send(500)
       if (this.signature !== null && url.searchParams.get('signature') !== this.signature) return send(403)
-      const n = Number(url.searchParams.get('n'))
+      this.requests.push(`${kind}${n || ''}`)
       const pages = Number(/(\d+)\.pdf$/.exec(url.pathname)?.[1])
       const json = (value: unknown) => send(200, 'application/json', JSON.stringify(value))
       if (kind === 'manifest') return json({ format: 1, revision: 'r1', page_count: pages, text_block_pages: 20, pages: Array.from({ length: pages }, () => [595, 842]) })

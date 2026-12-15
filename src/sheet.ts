@@ -11,8 +11,6 @@ export interface SheetContext {
   target: () => string | null
 }
 
-const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw=='
-
 /**
  * One page: thumbnail first, then the full image, marks on top. The content is
  * made when the page comes near and dropped when it is far, so a document of
@@ -23,7 +21,9 @@ export class Sheet {
   readonly #box: HTMLElement
   #image: HTMLImageElement | undefined
   #overlay: HTMLElement | undefined
+  /** The full image was asked for. */
   #sharp = false
+  #loaded = false
 
   constructor(readonly page: number, private readonly context: SheetContext, bookRatio?: number) {
     this.#box = h('div', { class: 'sheet__box' })
@@ -40,31 +40,41 @@ export class Sheet {
 
   fill(sharp: boolean): void {
     if (!this.#image) {
-      const { source, pageLabel } = this.context
-      const image = h('img', { alt: pageLabel(this.page), draggable: 'false', decoding: 'async' })
-      source.show(image, () => source.thumbUrl(this.page), () => { image.src = PIXEL })
+      const image = h('img', { alt: this.context.pageLabel(this.page), draggable: 'false', decoding: 'async' })
       this.#image = image
       this.#overlay = h('div', { class: 'overlay' })
       this.#box.append(image, this.#overlay)
       this.drawOverlay()
+      // It may arrive after the full image, when its address had to be renewed.
+      this.#load(source => source.thumbUrl(this.page), (url) => { if (!this.#loaded) image.src = url })
     }
     if (sharp && !this.#sharp) {
       this.#sharp = true
-      const { source } = this.context
-      const image = this.#image
-      // Swap when it is there: the thumbnail stays visible until then, and
-      // after a failure. The next visit tries again.
-      const loader = new Image()
-      loader.addEventListener('load', () => { if (this.#image === image) image.src = loader.src })
-      source.show(loader, () => source.pageUrl(this.page), () => { if (this.#image === image) this.#sharp = false })
+      this.#load(source => source.pageUrl(this.page), (url) => {
+        this.#loaded = true
+        if (this.#image) this.#image.src = url
+      }, () => { this.#sharp = false })
     }
+  }
+
+  /**
+   * Loads aside, so that the page only ever shows an image that is there: the
+   * thumbnail until the full one has come, and still after a failure. The next
+   * visit tries again.
+   */
+  #load(address: (source: SheetContext['source']) => string, done: (url: string) => void, failed?: () => void): void {
+    const { source } = this.context
+    const image = this.#image
+    const loader = new Image()
+    loader.addEventListener('load', () => { if (this.#image === image) done(loader.src) })
+    source.show(loader, () => address(source), () => { if (this.#image === image) failed?.() })
   }
 
   empty(): void {
     this.#box.replaceChildren()
     this.#image = undefined
     this.#overlay = undefined
-    this.#sharp = false
+    this.#sharp = this.#loaded = false
   }
 
   drawOverlay(): void {

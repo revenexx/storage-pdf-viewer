@@ -39,14 +39,15 @@ export class Book {
       disableFlipByClick: true, showPageCorners: false,
       startPage: page - 1,
     })
-    this.#flip = flip
     flip.on('flip', (event) => {
-      // A book that was replaced may still report.
+      // Not while it is built, and not after it was replaced.
       if (this.#flip !== flip) return
       this.#fill()
       this.onPage(Number(event.data) + 1)
     })
     flip.loadFromHTML(this.#sheets.map(sheet => sheet.element))
+    // Only now: while it loads, the library reports page 1 whatever the start is.
+    this.#flip = flip
     // The library asks for space the book may not have.
     this.#block.style.minWidth = '0'
     this.#block.style.minHeight = '0'

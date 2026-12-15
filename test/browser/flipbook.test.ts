@@ -23,7 +23,7 @@ afterAll(async () => {
 })
 beforeEach(() => {
   errors = []
-  Object.assign(storage, { signature: null, brokenPage: 0, brokenText: false })
+  Object.assign(storage, { signature: null, brokenPage: 0, brokenThumb: 0, brokenText: false, requests: [] })
 })
 afterEach(async () => {
   for (const context of browser.contexts()) await context.close()
@@ -42,7 +42,7 @@ async function open(attributes: Record<string, string> = {}, options: BrowserCon
     const v = window.v = document.createElement('rx-flipbook')
     window.log = []
     for (const [name, value] of Object.entries({ src: '/45.pdf', ...attributes })) v.setAttribute(name, value)
-    for (const name of ['page-change', 'article-open']) v.addEventListener(name, event => window.log.push([name, (event as CustomEvent).detail]))
+    for (const name of ['page-change', 'article-open', 'mark-create', 'ready']) v.addEventListener(name, event => window.log.push([name, (event as CustomEvent).detail]))
     new Function('v', prepare)(v)
     const ready = new Promise((resolve) => { for (const name of ['ready', 'error']) v.addEventListener(name, resolve) })
     document.querySelector('#box')?.append(v)
@@ -67,6 +67,8 @@ async function settled(page: Page, expected: number[]): Promise<void> {
   expect(await pages(page)).toEqual(expected)
   expect(await visible(page)).toEqual(expected)
 }
+const log = (page: Page, name: string) => page.evaluate(name => window.log.filter(entry => entry[0] === name).map(entry => entry[1]), name)
+const changes = async (page: Page) => (await log(page, 'page-change') as { pages: number[] }[]).map(detail => detail.pages)
 const go = (page: Page, to: number) => page.evaluate(to => window.v.goTo(to), to)
 const next = (page: Page) => page.evaluate(() => window.v.shadowRoot?.querySelector<HTMLElement>('[aria-label="Next page"]')?.click())
 const prev = (page: Page) => page.evaluate(() => window.v.shadowRoot?.querySelector<HTMLElement>('[aria-label="Previous page"]')?.click())
@@ -121,15 +123,15 @@ describe('turning pages', () => {
     await settled(page, [10, 11])
   })
 
-  it('turns by dragging a corner with the mouse', async () => {
+  it.each([['left', [12, 13]], ['right', [10, 11]]] as const)('is dragged with the %s mouse button: %j', async (button, expected) => {
     const page = await open({ page: '10' })
     const book = await page.locator('rx-flipbook .book').boundingBox()
     if (!book) throw new Error('no book')
     await page.mouse.move(book.x + book.width - 12, book.y + book.height - 12)
-    await page.mouse.down()
+    await page.mouse.down({ button })
     await page.mouse.move(book.x + 60, book.y + book.height - 40, { steps: 12 })
-    await page.mouse.up()
-    await settled(page, [12, 13])
+    await page.mouse.up({ button })
+    await settled(page, [...expected])
   })
 })
 
@@ -190,7 +192,7 @@ it('stops its animation loop with the book', async () => {
 
 describe('a signed address', () => {
   const broken = (page: Page) => page.evaluate(() => [...window.v.shadowRoot?.querySelectorAll('img') ?? []]
-    .filter(image => image.src.startsWith('data:') || (image.complete && image.naturalWidth === 0 && image.src !== '')).length)
+    .filter(image => image.src === '' || (image.complete && image.naturalWidth === 0)).length)
 
   it('is renewed for every image, again and again, also when the host sets renewSrc late', async () => {
     storage.signature = 'a'
@@ -201,12 +203,90 @@ describe('a signed address', () => {
       window.v.shadowRoot?.querySelector<HTMLElement>('[aria-label="Show or hide the side panel"]')?.click()
     })
     for (const [signature, to] of [['b', 30], ['c', 10]] as const) {
+      // Later than the pause between two renewals.
+      await page.evaluate(() => { const now = Date.now(); Date.now = () => now + 60_000 })
       storage.signature = signature
       await go(page, to)
       await page.waitForTimeout(TURN)
       expect(await broken(page)).toBe(0)
     }
     expect(await page.evaluate(() => window.ran)).toBe(2)
+  })
+})
+
+describe('files that stay broken', () => {
+  it('do not make it ask the host again and again', async () => {
+    storage.signature = 'a'
+    const page = await open({ src: '/600.pdf?signature=a', page: '10' })
+    await page.evaluate(() => {
+      window.ran = 0
+      window.v.renewSrc = async () => { window.ran = (window.ran ?? 0) + 1; return '/600.pdf?signature=dead' }
+    })
+    storage.signature = 'other'
+    await go(page, 300)
+    await page.waitForTimeout(TURN)
+    await page.evaluate(() => window.v.search('Nr33'))
+    expect(await page.evaluate(() => window.ran)).toBe(1)
+  })
+
+  it('are asked for once in a search', async () => {
+    storage.brokenText = true
+    const page = await open({ src: '/600.pdf' })
+    await page.evaluate(() => window.v.search('Nr33'))
+    expect(storage.requests.filter(request => request.startsWith('text'))).toHaveLength(30)
+  })
+
+  it('leave the sharp page alone when the thumbnail is slow to fail', async () => {
+    storage.brokenThumb = 11
+    const page = await open({ page: '4' }, {}, 'v.renewSrc = () => new Promise(resolve => setTimeout(resolve, 600, "/45.pdf"))')
+    await go(page, 10)
+    await page.waitForTimeout(TURN + 600)
+    expect(await page.evaluate(() => window.v.shadowRoot?.querySelector<HTMLImageElement>('.sheet[data-page="11"] img')?.src)).toContain('d=page')
+  })
+
+  it('are tried again on the next visit', async () => {
+    storage.brokenPage = 11
+    const page = await open({ page: '10' })
+    storage.brokenPage = 0
+    await next(page)
+    await page.waitForTimeout(TURN)
+    expect(await page.evaluate(() => window.v.shadowRoot?.querySelector<HTMLImageElement>('.sheet[data-page="11"] img')?.src)).toContain('d=page')
+  })
+})
+
+describe('page-change', () => {
+  it('is sent once for every change and never for another page', async () => {
+    const page = await open({ page: '11' })
+    expect(await changes(page)).toEqual([[10, 11]])
+    expect(await page.evaluate(() => window.log.at(-1)?.[0])).toBe('ready')
+    await zoomIn(page)
+    await zoomOut(page)
+    await page.waitForTimeout(300)
+    expect(await changes(page)).toEqual([[10, 11]])
+    await next(page)
+    await page.waitForTimeout(200)
+    await next(page)
+    await settled(page, [14, 15])
+    expect(await changes(page)).toEqual([[10, 11], [12, 13], [14, 15]])
+    await page.setViewportSize({ width: 600, height: 800 })
+    await settled(page, [14])
+    expect((await changes(page)).slice(3)).toEqual([[14]])
+  })
+
+  it.each([
+    ['its address', 'v.addEventListener("page-change", e => { location.hash = "p=" + e.detail.page })'],
+    ['the attribute', 'v.addEventListener("page-change", e => v.setAttribute("page", e.detail.page))'],
+    ['the attribute, a moment later', 'v.addEventListener("page-change", e => setTimeout(() => v.setAttribute("page", e.detail.page)))'],
+    ['the property, in a microtask', 'v.addEventListener("page-change", e => queueMicrotask(() => { v.page = e.detail.page }))'],
+  ])('may be mirrored by the host into %s', async (_name, host) => {
+    const page = await open({ page: '10' }, {}, host)
+    await next(page)
+    await page.waitForTimeout(200)
+    await next(page)
+    await page.waitForTimeout(150)
+    await next(page)
+    await settled(page, [16, 17])
+    expect(await changes(page)).toEqual([[10, 11], [12, 13], [14, 15], [16, 17]])
   })
 })
 
@@ -248,11 +328,79 @@ describe('the page around it', () => {
     await settled(page, [10])
   })
 
+  it('may hide it and set articles meanwhile', async () => {
+    const page = await open({ page: '10' })
+    const width = () => page.evaluate(() => window.v.shadowRoot?.querySelector('.book')?.clientWidth)
+    const before = await width()
+    const show = (display: string) => page.evaluate((display) => { (document.querySelector('#box') as HTMLElement).style.display = display }, display)
+    await show('none')
+    await page.waitForTimeout(100)
+    await page.evaluate(() => { window.v.articles = { 1: { name: 'A' } } })
+    await show('')
+    await settled(page, [10, 11])
+    expect(await width()).toBe(before)
+  })
+
+  it('may move it without losing the page', async () => {
+    const page = await open({ page: '10' })
+    await go(page, 30)
+    await page.waitForTimeout(TURN)
+    await page.evaluate(() => document.body.prepend(document.querySelector('#box') as HTMLElement))
+    await settled(page, [30, 31])
+  })
+
   it('can link to a page', async () => {
     const page = await open({ page: '10' }, {}, '', '/#p=20')
     await settled(page, [20, 21])
     await page.evaluate(() => { location.hash = '#p=30' })
     await settled(page, [30, 31])
+  })
+})
+
+describe('without the curl', () => {
+  it('swipes on a phone', async () => {
+    const page = await open({ page: '10', flip: 'off' }, PHONE)
+    await drag(page, [320, 300], [80, 320], 400)
+    await settled(page, [11])
+    await drag(page, [80, 300], [320, 320])
+    await settled(page, [10])
+  })
+})
+
+describe('drawing marks', () => {
+  const fingers = async (page: Page) => {
+    const touch = await page.context().newCDPSession(page)
+    return (type: 'touchStart' | 'touchMove' | 'touchEnd', ...points: [number, number][]) =>
+      touch.send('Input.dispatchTouchEvent', { type, touchPoints: points.map(([x, y], id) => ({ x, y, id })) })
+  }
+  const tablet: BrowserContextOptions = { viewport: { width: 1024, height: 768 }, hasTouch: true }
+
+  it('takes one finger and not a pinch', async () => {
+    const page = await open({ page: '10', editable: '' }, tablet)
+    const touch = await fingers(page)
+    await touch('touchStart', [450, 200])
+    await touch('touchMove', [550, 260])
+    await touch('touchEnd')
+    expect(await log(page, 'mark-create')).toHaveLength(1)
+    await touch('touchStart', [450, 200])
+    await touch('touchStart', [450, 200], [550, 300])
+    await touch('touchMove', [400, 150], [600, 350])
+    await touch('touchEnd')
+    expect(await log(page, 'mark-create')).toHaveLength(1)
+  })
+
+  it('ends when another page opens', async () => {
+    const page = await open({ page: '10', editable: '' })
+    await page.mouse.move(600, 250)
+    await page.mouse.down()
+    await page.mouse.move(700, 320)
+    await go(page, 20)
+    await page.mouse.up()
+    expect(await log(page, 'mark-create')).toEqual([])
+  })
+
+  it('is off with editable="false", as Vue writes it', async () => {
+    expect(await pages(await open({ page: '10', editable: 'false' }))).toEqual([10, 11])
   })
 })
 
@@ -266,6 +414,22 @@ describe('marks', () => {
     await page.mouse.click(mark.x + mark.width / 2, mark.y + mark.height / 2)
     await settled(page, [10, 11])
     expect(await page.locator('rx-flipbook .pop').count()).toBe(1)
+  })
+
+  it.each(['on', 'off'])('keep the keys working after a turn, flip %s', async (flip) => {
+    const page = await open({ page: '10', flip }, {}, marks)
+    await page.evaluate(() => window.v.shadowRoot?.querySelector<HTMLElement>('.mark')?.focus())
+    for (const expected of [[12, 13], [14, 15]]) {
+      await page.keyboard.press('ArrowRight')
+      await settled(page, expected)
+    }
+  })
+
+  it('show an article that becomes known while they are open', async () => {
+    const page = await open({ page: '10' }, {}, marks)
+    await page.locator('rx-flipbook .mark[data-sku=b]').click()
+    await page.evaluate(() => { window.v.articles = { b: { name: 'Socket', price: '3.20 €', orderable: true } } })
+    expect(await page.locator('rx-flipbook .pop').textContent()).toContain('3.20 €')
   })
 
   it('open with a tap on a phone', async () => {
