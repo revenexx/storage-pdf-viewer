@@ -1,0 +1,35 @@
+const en = {
+  pages: 'Pages', contents: 'Contents', search: 'Search', saved: 'Saved',
+  searchPlaceholder: 'Search or article number', toggleSide: 'Show or hide the side panel',
+  first: 'First page', previous: 'Previous page', next: 'Next page', last: 'Last page', page: 'Page', of: 'of',
+  zoomIn: 'Zoom in', zoomOut: 'Zoom out', fit: 'Fit', single: 'Single page', spread: 'Double page',
+  save: 'Save page', unsave: 'Remove from saved pages', copyLink: 'Copy link to this page', copied: 'Link copied',
+  print: 'Print', printSaved: 'Print saved pages', fullscreen: 'Full screen', close: 'Close',
+  articles: 'Articles on this page', articlesMany: 'Articles on these pages', noArticles: 'No articles on this page', openArticles: 'Articles',
+  open: 'View article', add: 'Add to cart', quantity: 'Quantity', other: 'More articles', article: 'Article',
+  noContents: 'This document has no table of contents.', noSaved: 'Nothing saved yet. Save pages with the star.',
+  searching: 'Searching …', results: 'results', noResults: 'Nothing found.', loading: 'Loading …',
+  errorLoad: 'The document could not be loaded.', errorForbidden: 'You cannot view this document.', retry: 'Try again',
+  document: 'Document',
+}
+type Messages = typeof en
+
+const de: Messages = {
+  pages: 'Seiten', contents: 'Inhalt', search: 'Suche', saved: 'Merkliste',
+  searchPlaceholder: 'Suche oder Artikelnummer', toggleSide: 'Seitenleiste ein- oder ausblenden',
+  first: 'Erste Seite', previous: 'Vorherige Seite', next: 'Nächste Seite', last: 'Letzte Seite', page: 'Seite', of: 'von',
+  zoomIn: 'Vergrößern', zoomOut: 'Verkleinern', fit: 'Ganze Seite', single: 'Einzelseite', spread: 'Doppelseite',
+  save: 'Seite merken', unsave: 'Von der Merkliste nehmen', copyLink: 'Link zu dieser Seite kopieren', copied: 'Link kopiert',
+  print: 'Drucken', printSaved: 'Gemerkte Seiten drucken', fullscreen: 'Vollbild', close: 'Schließen',
+  articles: 'Artikel auf dieser Seite', articlesMany: 'Artikel auf diesen Seiten', noArticles: 'Keine Artikel auf dieser Seite', openArticles: 'Artikel',
+  open: 'Zum Artikel', add: 'In den Warenkorb', quantity: 'Menge', other: 'Weitere Artikel', article: 'Artikel',
+  noContents: 'Dieses Dokument hat kein Inhaltsverzeichnis.', noSaved: 'Noch nichts gemerkt. Seiten mit dem Stern merken.',
+  searching: 'Suche läuft …', results: 'Treffer', noResults: 'Nichts gefunden.', loading: 'Wird geladen …',
+  errorLoad: 'Das Dokument konnte nicht geladen werden.', errorForbidden: 'Sie können dieses Dokument nicht ansehen.', retry: 'Erneut versuchen',
+  document: 'Dokument',
+}
+
+export function messages(lang: string | null | undefined): Messages {
+  return (lang || '').toLowerCase().startsWith('de') ? de : en
+}
+export type { Messages }

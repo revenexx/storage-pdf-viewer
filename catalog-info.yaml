@@ -1,0 +1,12 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: "storage-pdf-viewer"
+  description: "Framework-agnostic <rx-flipbook> web component: a PDF from revenexx storage as a flipbook with article marks."
+  annotations:
+    github.com/project-slug: revenexx/storage-pdf-viewer
+spec:
+  type: library
+  owner: group:default/frontend-engineering
+  system: revenue-cloud
+  lifecycle: experimental
