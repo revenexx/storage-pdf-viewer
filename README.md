@@ -1,89 +1,394 @@
+<div align="center">
+
 # @revenexx/storage-pdf-viewer
 
-`<rx-flipbook>` shows a PDF from revenexx storage as a flipbook: turning pages,
-zoom, text search, table of contents, saved pages, print, and marks on article
-numbers with a list of the articles on the open pages.
+**A PDF as a flipbook, with articles you can click.**
+Point the `<rx-flipbook>` web component at a PDF in revenexx Storage and get a catalogue that turns
+its pages, can be searched, and leads from a printed article number to the product. It works in Vue,
+React, Nuxt and plain HTML.
 
-It is a web component and works in Vue, React, Nuxt and plain HTML. It loads page
-images and text that storage has rendered, never the PDF. It knows nothing about
-products or carts: the page around it passes articles in and reacts to events.
+[![npm version](https://img.shields.io/npm/v/@revenexx/storage-pdf-viewer?color=2B90B6)](https://www.npmjs.com/package/@revenexx/storage-pdf-viewer)
+[![npm downloads](https://img.shields.io/npm/dm/@revenexx/storage-pdf-viewer?color=2B90B6)](https://www.npmjs.com/package/@revenexx/storage-pdf-viewer)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](./LICENSE)
 
-## Install
+![An open catalogue: two pages with framed article numbers, a box with price and cart button for one of them, and the list of all articles on both pages](https://raw.githubusercontent.com/revenexx/storage-pdf-viewer/main/docs/flipbook.png)
+
+</div>
+
+---
+
+## Why
+
+- **One element, any framework.** `<rx-flipbook>` is a standard custom element. Data goes in as
+  attributes and properties, what the reader does comes out as events.
+- **The PDF stays where it is.** The viewer loads an image per page and the words, never the file.
+  A catalogue of 600 pages opens as fast as one of 20.
+- **Article numbers are links.** You say which number is printed where. The viewer frames it, lists
+  all articles of the open pages and offers the cart.
+- **Search finds numbers as they are printed.** `08834500` finds "088 345 00".
+- **It knows nothing about your shop.** Names, prices and stock are yours. The viewer formats no
+  money and calls no API but storage.
+- **Nothing from third parties.** One file of about 32 kB (gzip), no runtime dependencies, no CDN, no
+  tracking.
+
+The reader also gets zoom with selectable text, thumbnails, a table of contents, saved pages,
+printing, links to a page, keyboard and touch, in English and German.
+
+## Contents
+
+- [Try it in a minute](#try-it-in-a-minute)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [How it fits together](#how-it-fits-together)
+- [Framework usage](#framework-usage) · [Nuxt](#nuxt) · [Vue](#vue) · [React](#react) · [Plain HTML](#plain-html)
+- [Attributes](#attributes) · [Properties](#properties) · [Methods](#methods) · [Events](#events)
+- [Articles on the page](#articles-on-the-page)
+- [Private files](#private-files)
+- [Sizing](#sizing)
+- [TypeScript](#typescript)
+- [Troubleshooting](#troubleshooting)
+- [Compatibility](#compatibility)
+- More: [Recipes](./docs/recipes.md) · [Theming](./docs/theming.md) · [File format](./docs/contract.md)
+
+## Try it in a minute
+
+No account and no PDF needed, the playground draws its own catalogue:
 
 ```bash
-pnpm add @revenexx/storage-pdf-viewer
+git clone https://github.com/revenexx/storage-pdf-viewer.git
+cd storage-pdf-viewer
+pnpm install && pnpm dev
 ```
 
+[`playground/main.ts`](./playground/main.ts) is a complete integration in about 25 lines.
+
+## Installation
+
+```bash
+npm i @revenexx/storage-pdf-viewer     # or pnpm add / yarn add
+```
+
+## Quick start
+
+**1. Have the PDF rendered, once.** Upload it to revenexx Storage and ask for its pages:
+
+```bash
+curl -X POST https://api.revenexx.com/v1/storage/assets/$ASSET_ID/document \
+  -H "X-Revenexx-Api-Key: $KEY" -H "X-Revenexx-Tenant: $TENANT"
+```
+
+The same address with `GET` answers `rendering`, then `ready`. Expect a few minutes for several
+hundred pages. Do this on your server: the key does not belong in a page.
+
+**2. Show it.** Importing the package registers the element:
+
 ```html
-<script type="module">import '@revenexx/storage-pdf-viewer'</script>
+<script type="module">
+  import '@revenexx/storage-pdf-viewer'
+</script>
+
 <div style="height: 80vh">
-  <rx-flipbook src="https://shop.example.com/cdn/catalogues/2027.pdf" lang="en"></rx-flipbook>
+  <rx-flipbook src="https://shop.example.com/cdn/catalogues/2027.pdf"></rx-flipbook>
 </div>
 ```
 
-The element fills its parent, so the parent needs a height.
+`src` is the delivery address of the PDF itself, without `?d=`. The element fills its parent, so
+[the parent needs a height](#sizing).
 
-**Nuxt:** add `'@revenexx/storage-pdf-viewer/nuxt'` to `modules`.
+That is a working flipbook. Clickable articles are [the next step](#articles-on-the-page).
 
-The PDF must have been rendered once: `POST /v1/assets/{id}/document`.
+## How it fits together
+
+```
+PDF ──► revenexx Storage ──► page images, words, table of contents
+                                       │
+                                       ▼
+your shop ── marks, articles ──►  <rx-flipbook>  ── page-change, add-to-cart, article-open ──► your shop
+```
+
+| Who | Knows |
+|---|---|
+| Storage | pages, and which word stands where |
+| Your shop | which number is which article, what it costs, who may see it |
+| `<rx-flipbook>` | how to show it |
+
+If you use the revenexx app **Documents**, it finds the article numbers in a catalogue for you and
+answers where they are: see [Recipes](./docs/recipes.md#with-the-revenexx-documents-app).
+
+## Framework usage
+
+### Nuxt
+
+```ts
+// nuxt.config.ts
+export default defineNuxtConfig({
+  modules: ['@revenexx/storage-pdf-viewer/nuxt'],
+})
+```
+
+The module registers the element in the browser and tells Vue that it is a custom element. Server
+rendering works: the server sends the empty tag, the browser fills it.
+
+```vue
+<script setup lang="ts">
+import type { Article, FlipbookEvents, Mark } from '@revenexx/storage-pdf-viewer'
+
+const page = ref(1)
+const marks = ref<Mark[]>([])
+const articles = ref<Record<string, Article>>({})
+
+function onPage(event: CustomEvent<FlipbookEvents['page-change']>) {
+  page.value = event.detail.page
+}
+</script>
+
+<template>
+  <div style="height: 80vh">
+    <rx-flipbook
+      src="/cdn/catalogues/2027.pdf"
+      :page="page"
+      .marks="marks"
+      .articles="articles"
+      @page-change="onPage"
+    />
+  </div>
+</template>
+```
+
+> **Mind the dot.** `.marks` sets a property. `:marks` would put `[object Object]` into the HTML the
+> server sends.
+
+### Vue
+
+Without Nuxt, import the package and name the element in the Vue plugin:
+
+```ts
+// vite.config.ts
+vue({ template: { compilerOptions: { isCustomElement: tag => tag === 'rx-flipbook' } } })
+```
+
+```ts
+// main.ts
+import '@revenexx/storage-pdf-viewer'
+```
+
+The template is the same as for Nuxt.
+
+### React
+
+A ref works in every version:
+
+```tsx
+import { useEffect, useRef } from 'react'
+import '@revenexx/storage-pdf-viewer'
+import type { Article, Mark, RxFlipbook } from '@revenexx/storage-pdf-viewer'
+
+export function Catalogue({ src, marks, articles, onAdd }: {
+  src: string, marks: Mark[], articles: Record<string, Article>, onAdd: (sku: string, quantity: number) => void
+}) {
+  const ref = useRef<RxFlipbook>(null)
+
+  useEffect(() => { if (ref.current) ref.current.marks = marks }, [marks])
+  useEffect(() => { if (ref.current) ref.current.articles = articles }, [articles])
+  useEffect(() => {
+    const viewer = ref.current
+    const add = (event: Event) => {
+      const { sku, quantity } = (event as CustomEvent).detail
+      onAdd(sku, quantity)
+    }
+    viewer?.addEventListener('add-to-cart', add)
+    return () => viewer?.removeEventListener('add-to-cart', add)
+  }, [onAdd])
+
+  // @ts-expect-error React does not know the element
+  return <div style={{ height: '80vh' }}><rx-flipbook ref={ref} src={src} /></div>
+}
+```
+
+With server components, put `'use client'` at the top of the file.
+
+### Plain HTML
+
+```html
+<script type="module" src="https://unpkg.com/@revenexx/storage-pdf-viewer"></script>
+
+<div style="height: 80vh">
+  <rx-flipbook id="catalogue" src="https://shop.example.com/cdn/catalogues/2027.pdf"></rx-flipbook>
+</div>
+
+<script type="module">
+  const viewer = document.querySelector('#catalogue')
+  viewer.addEventListener('page-change', event => console.log(event.detail.pages))
+</script>
+```
+
+For production, host the file yourself or pin a version.
 
 ## Attributes
 
-| Attribute | Meaning |
-|---|---|
-| `src` | delivery address of the PDF, with its signature if it is private |
-| `page` | page to open |
-| `mode` | `spread` (default) or `single`; narrow screens always show one page |
-| `flip` | `off` switches the page curl off; a reader who prefers less motion never sees it |
-| `target` | article number to highlight |
-| `lang` | `en` or `de`; default: the language of the page |
-| `storage-key` | name under which saved pages are kept; default: the address |
-| `editable` | marks can be drawn and selected, see below; `editable="false"` is off |
+All of them may change at any time.
+
+| Attribute | Default | Meaning |
+|---|---|---|
+| `src` | | Delivery address of the PDF, with its signature if it is private. **Required.** |
+| `page` | `1` | Page to open. |
+| `mode` | `spread` | `spread` shows two pages, `single` one. Narrow screens always show one. |
+| `flip` | `on` | `off` switches the page curl off. Readers who prefer less motion never see it. |
+| `target` | | Article number to highlight, for example when the reader comes from its product page. |
+| `lang` | language of the page | `en` or `de`. |
+| `storage-key` | the address | Name under which the reader's saved pages are kept in the browser. |
+| `editable` | off | Marks can be drawn and selected, see [Recipes](./docs/recipes.md#let-someone-correct-the-marks). |
 
 ## Properties
 
-```ts
-viewer.marks = [{ page: 50, sku: '08834500', x: 0.42, y: 0.11, w: 0.08, h: 0.01 }]
-viewer.articles = {
-  '08834500': { name: 'Socket', family: 'System 55', image: '…', price: '3.20 €', availability: 'In stock', available: true, url: '/p/08834500', orderable: true, step: 5 },
-}
-viewer.renewSrc = async () => (await $fetch('/api/catalogue/7/link')).url
-viewer.linkFor = page => `https://shop.example.com/catalogue/2027?page=${page}`
-```
+| Property | Type | Meaning |
+|---|---|---|
+| `marks` | `Mark[]` | Which article is printed where. |
+| `articles` | `Record<string, Article>` | What you know about the articles, by number. |
+| `renewSrc` | `() => Promise<string>` | Answers a fresh `src` when a signed one ran out. |
+| `linkFor` | `(page: number) => string` | Builds the link the reader copies. Default: this page with `#p=50`. |
+| `page` | `number` | The open page. Setting it goes there. |
+| `pages` | `number[]` | The open pages, one or two. Read only. |
+| `pageCount` | `number` | Read only, `0` until `ready`. |
 
-- Positions are relative to the page, 0 to 1, from the top left.
-- Set `articles` again whenever you know more, for example after `page-change`.
-- `renewSrc` is asked when a signed address ran out while the viewer is open, at most every 30 seconds.
-- Without `linkFor` the copied link ends in `#p=50`, and a viewer on that page opens it.
-  This wins over `page`.
-- Only `http` and `https` addresses in `url` are opened and reported.
-- `goTo(page)` and `search(query)` can be called.
+You can set them before or after the element is in the page. Without `linkFor`, a viewer opens the page
+its own copied links name (`#p=50`). That wins over `page`.
+
+## Methods
+
+| Method | Meaning |
+|---|---|
+| `goTo(page)` | Opens a page. |
+| `search(query)` | Searches the whole document and answers the hits. |
 
 ## Events
 
-| Event | Detail |
+All events bubble and cross shadow roots. The data is in `event.detail`.
+
+| Event | Detail | When |
+|---|---|---|
+| `page-change` | `page`, `pages` | Other pages are open. Also once for the first ones, just before `ready`. |
+| `ready` | `pageCount` | The document is shown. |
+| `article-open` | `sku`, `page`, `url` | The reader wants to see an article. Then `url` is opened, unless you call `preventDefault()`. |
+| `add-to-cart` | `sku`, `quantity`, `page` | The reader wants to buy it. The viewer does nothing else, the cart is yours. |
+| `mark-select` | `mark` | Editing: a mark was clicked. |
+| `mark-create` | `page`, `x`, `y`, `w`, `h` | Editing: a mark was drawn. |
+| `error` | `reason` | `load`, `format` or `forbidden`. The viewer shows a message and, where it helps, a retry button. |
+
+It is fine to write `page-change` back into `page`, a store or the address bar.
+
+## Articles on the page
+
+Two pieces of data. **Marks** say where a number is printed, **articles** say what it is:
+
+```ts
+viewer.marks = [
+  // Position relative to the page: 0 to 1, from the top left.
+  { page: 50, sku: '08834500', x: 0.42, y: 0.11, w: 0.08, h: 0.01 },
+]
+
+viewer.articles = {
+  '08834500': {
+    name: 'Socket outlet',
+    family: 'System 55',             // articles of a family share a heading
+    image: 'https://…/08834500.jpg',
+    price: '3.20 €',                 // ready to show
+    availability: 'In stock',        // ready to show
+    available: true,                 // shown in green
+    url: '/p/08834500',
+    orderable: true,                 // offers the cart
+    step: 5,                         // in steps of five
+  },
+}
+```
+
+Everything in an article is optional. A mark without an article still works and shows its number.
+
+Prices change and a catalogue has thousands of articles, so load only those of the open pages:
+
+```ts
+viewer.addEventListener('page-change', async ({ detail }) => {
+  const skus = viewer.marks.filter(mark => detail.pages.includes(mark.page)).map(mark => mark.sku)
+  const loaded = await loadArticles(skus)                 // your shop
+  viewer.articles = { ...viewer.articles, ...loaded }
+})
+
+viewer.addEventListener('add-to-cart', ({ detail }) => cart.add(detail.sku, detail.quantity))
+```
+
+## Private files
+
+A private PDF has a signed address that runs out. Give the viewer a way to get the next one:
+
+```ts
+const signedAddress = async () => (await fetch('/api/catalogue/7/link')).text()   // a route of your shop
+
+viewer.setAttribute('src', await signedAddress())
+viewer.renewSrc = signedAddress
+```
+
+One signature covers all files of the document. `renewSrc` is called when a file is refused, at most
+every 30 seconds, and the reader notices nothing.
+
+> Decide on your server who may read. An address with a signature opens the document for everyone who
+> has it, until it runs out.
+
+## Sizing
+
+The element takes the size of its parent. A parent without a height gives it none:
+
+```html
+<!-- good: a definite height -->
+<div style="height: 80vh"><rx-flipbook src="…"></rx-flipbook></div>
+
+<!-- the viewer falls back to its smallest height, 320 px -->
+<div><rx-flipbook src="…"></rx-flipbook></div>
+```
+
+Below 760 px of its own width, not of the window, it switches to the layout for phones.
+
+## TypeScript
+
+Types are included. `document.querySelector('rx-flipbook')` is an `RxFlipbook`, and the events know
+their details:
+
+```ts
+viewer.addEventListener('add-to-cart', event => event.detail.quantity) // number
+```
+
+| Export | What it is |
 |---|---|
-| `ready` | `pageCount` |
-| `page-change` | `page`, `pages`. Also once before `ready`, for the first page |
-| `article-open` | `sku`, `page`, `url`. Opens `url` unless you call `preventDefault()` |
-| `add-to-cart` | `sku`, `quantity`, `page` |
-| `mark-select` | `mark` (editable) |
-| `mark-create` | `page`, `x`, `y`, `w`, `h` (editable) |
-| `error` | `reason`: `load`, `format`, `forbidden` |
+| `RxFlipbook`, `TAG_NAME`, `register(name?)` | the element; `register` defines it under another name |
+| `Mark`, `Article`, `Rect`, `FlipbookEvents` | what goes in and out |
+| `Manifest`, `OutlineEntry`, `Word` | the files storage renders, see [File format](./docs/contract.md) |
+| `findOnPage`, `normalize` | the search for one page, also usable on a server |
 
-## Edit marks
+## Troubleshooting
 
-With `editable` the viewer shows one page at a time. Drag on the page to draw a
-mark (`mark-create`), click one to select it (`mark-select`). The page around it
-keeps the data and sets `marks` again. A mark with `unknown: true` is red.
+| You see | Cause and fix |
+|---|---|
+| "The document could not be loaded" | The PDF was never rendered. Ask for it with `POST …/document` and wait for `ready`. If it was, open `src` with `?d=manifest` in the browser: it must answer JSON. |
+| "You cannot view this document" | Storage answered 403. The signature is missing or ran out: set [`renewSrc`](#private-files). |
+| A low box, or nothing | The parent has no height, see [Sizing](#sizing). |
+| Two pages expected, one shown | The element is narrower than 760 px, or `editable` is set. |
+| No frames and no article list | `marks` is empty, or was set as an attribute. It is a property. |
+| `[object Object]` in the HTML | Vue: write `.marks` instead of `:marks`. |
+| Vue: "Failed to resolve component: rx-flipbook" | Use the [Nuxt module](#nuxt) or set [`isCustomElement`](#vue). |
+| A click on an article does nothing | `url` is missing, or is no `http(s)` address. Others are never opened. |
+| Blocked by a Content Security Policy | Allow the delivery host in `connect-src` and `img-src`, and inline styles in `style-src`. |
 
-## Look
+## Compatibility
 
-`--rx-flipbook-accent`, `--rx-flipbook-on-accent`, `--rx-flipbook-surface`,
-`--rx-flipbook-background`, `--rx-flipbook-text`, `--rx-flipbook-radius`. The font
-is the one of the page.
+- Every browser with custom elements, container queries and `color-mix()`: Chrome and Edge 111,
+  Firefox 113, Safari 16.2 or newer. The automatic tests run in Chrome only.
+- Nuxt 3 and 4 for the module.
+- The module can be imported on a server. It does nothing there.
 
-## Development
+## Contributing
 
-`pnpm test`, `pnpm lint`, `pnpm test:types`, `pnpm build`. `pnpm test:browser` checks
-turning, touch and layout in an installed Chrome. Releases use changesets.
+[CONTRIBUTING.md](./CONTRIBUTING.md) has the setup, the checks and how a release is made.
+
+## License
+
+[MIT](./LICENSE) © revenexx. The page curl is [page-flip](https://github.com/Nodlik/StPageFlip) (MIT)
+with our changes, see [THIRD-PARTY.md](./THIRD-PARTY.md).

@@ -1,0 +1,38 @@
+import '../src/index'
+import type { FlipbookEvents } from '../src/index'
+import { articlesFor, marks } from './catalogue'
+
+const viewer = document.querySelector('rx-flipbook')!
+
+// 1. The marks: where which article is printed.
+viewer.marks = marks
+
+// 2. The articles of the open pages, loaded when they are needed.
+viewer.addEventListener('page-change', (event) => {
+  const skus = viewer.marks.filter(mark => event.detail.pages.includes(mark.page)).map(mark => mark.sku)
+  viewer.articles = { ...viewer.articles, ...articlesFor(skus) }
+})
+
+// 3. What the reader does is the host's business.
+viewer.addEventListener('add-to-cart', event => console.log('to the cart', event.detail.sku, event.detail.quantity))
+
+// 4. In edit mode the host keeps the marks.
+viewer.addEventListener('mark-create', (event) => {
+  viewer.marks = [...viewer.marks, { ...event.detail, sku: 'NEW', unknown: true }]
+})
+viewer.addEventListener('mark-select', (event) => {
+  viewer.marks = viewer.marks.filter(mark => mark !== event.detail.mark)
+})
+
+// Everything below belongs to the playground itself.
+const log = document.querySelector('#log')!
+const names: (keyof FlipbookEvents)[] = ['ready', 'page-change', 'article-open', 'add-to-cart', 'mark-select', 'mark-create', 'error']
+for (const name of names) viewer.addEventListener(name, event => log.prepend(`${name} ${JSON.stringify((event as CustomEvent).detail)}\n`))
+
+const options = document.querySelector<HTMLFormElement>('#options')!
+options.addEventListener('input', () => {
+  const values = new FormData(options)
+  for (const name of ['mode', 'flip', 'lang']) viewer.setAttribute(name, String(values.get(name)))
+  viewer.toggleAttribute('editable', values.has('editable'))
+  viewer.style.setProperty('--rx-flipbook-accent', String(values.get('accent')))
+})

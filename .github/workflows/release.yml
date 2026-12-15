@@ -16,7 +16,11 @@ name: Release
 #   - needs id-token: write + npm CLI >= 11.5.1 + Node >= 22.14.0.
 #   - the repo is public, so npm provenance is generated automatically.
 # GitHub Packages publish uses GITHUB_TOKEN (packages: write); no provenance
-# there. GITHUB_TOKEN is also used by the changesets action to open the Version PR.
+# there.
+#
+# The Version Packages PR is opened under a GitHub App token: a PR opened by
+# GITHUB_TOKEN triggers no workflow, so its CI would never run. The release bot is
+# installed org-wide and its secrets are org-level, nothing to set up here.
 on:
   push:
     branches: [main]
@@ -33,7 +37,15 @@ jobs:
   release:
     runs-on: ubuntu-latest
     steps:
+      - name: Mint GitHub App token
+        id: app-token
+        uses: actions/create-github-app-token@v3
+        with:
+          app-id: ${{ secrets.REVENEXX_RELEASEBOT_APP_ID }}
+          private-key: ${{ secrets.REVENEXX_RELEASEBOT_APP_PRIVATE_KEY }}
       - uses: actions/checkout@v7
+        with:
+          token: ${{ steps.app-token.outputs.token }}
       - uses: pnpm/action-setup@v6
       - uses: actions/setup-node@v7
         with:
@@ -49,7 +61,7 @@ jobs:
           version-script: pnpm run version
           publish-script: pnpm run release
           # v2 takes the token only as this input; GITHUB_TOKEN in env is ignored.
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          github-token: ${{ steps.app-token.outputs.token }}
 
       # Mirror the current version to GitHub Packages (idempotent — skips if it's
       # already there). Runs whenever main is published-ready, so it also back-

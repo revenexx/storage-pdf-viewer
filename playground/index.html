@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>&lt;rx-flipbook&gt; playground</title>
+  <style>
+    body { margin: 0; font: 14px/1.5 system-ui, sans-serif; color: #1a202c; background: #f7fafc }
+    main { max-width: 1440px; margin: auto; padding: 16px; display: grid; gap: 12px }
+    .viewer { height: 78vh; min-height: 420px }
+    form { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: center }
+    label { display: inline-flex; gap: 6px; align-items: center }
+    pre { margin: 0; padding: 12px; height: 180px; overflow: auto; background: #1a202c; color: #e2e8f0; border-radius: 8px; font-size: 12px }
+    h1 { font-size: 18px; margin: 0 }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>&lt;rx-flipbook&gt; playground</h1>
+    <form id="options">
+      <label>mode <select name="mode"><option>spread</option><option>single</option></select></label>
+      <label>flip <select name="flip"><option>on</option><option>off</option></select></label>
+      <label>lang <select name="lang"><option>en</option><option>de</option></select></label>
+      <label><input type="checkbox" name="editable"> editable (drag to draw a mark)</label>
+      <label>accent <input type="color" name="accent" value="#1f6feb"></label>
+    </form>
+    <div class="viewer">
+      <rx-flipbook src="/sample.pdf" page="4"></rx-flipbook>
+    </div>
+    <pre id="log" aria-label="Events"></pre>
+  </main>
+  <script type="module" src="./main.ts"></script>
+</body>
+</html>
