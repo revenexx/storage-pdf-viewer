@@ -24,7 +24,6 @@ export class Sheet {
   #image: HTMLImageElement | undefined
   #overlay: HTMLElement | undefined
   #sharp = false
-  #retried = false
 
   constructor(readonly page: number, private readonly context: SheetContext, bookRatio?: number) {
     this.#box = h('div', { class: 'sheet__box' })
@@ -43,8 +42,7 @@ export class Sheet {
     if (!this.#image) {
       const { source, pageLabel } = this.context
       const image = h('img', { alt: pageLabel(this.page), draggable: 'false', decoding: 'async' })
-      image.addEventListener('error', () => void this.#recover())
-      image.src = source.thumbUrl(this.page)
+      source.show(image, () => source.thumbUrl(this.page), () => { image.src = PIXEL })
       this.#image = image
       this.#overlay = h('div', { class: 'overlay' })
       this.#box.append(image, this.#overlay)
@@ -52,12 +50,13 @@ export class Sheet {
     }
     if (sharp && !this.#sharp) {
       this.#sharp = true
-      const url = this.context.source.pageUrl(this.page)
-      // Swap when it is there: the thumbnail stays visible until then.
+      const { source } = this.context
+      const image = this.#image
+      // Swap when it is there: the thumbnail stays visible until then, and
+      // after a failure. The next visit tries again.
       const loader = new Image()
-      loader.onload = () => { if (this.#sharp && this.#image) this.#image.src = url }
-      loader.onerror = () => { this.#sharp = false; void this.#recover() }
-      loader.src = url
+      loader.addEventListener('load', () => { if (this.#image === image) image.src = loader.src })
+      source.show(loader, () => source.pageUrl(this.page), () => { if (this.#image === image) this.#sharp = false })
     }
   }
 
@@ -71,6 +70,8 @@ export class Sheet {
   drawOverlay(): void {
     if (!this.#overlay) return
     const target = this.context.target()
+    const root = this.#overlay.getRootNode()
+    const focused = root instanceof ShadowRoot && this.#overlay.contains(root.activeElement) ? markOf(root.activeElement) : undefined
     this.#overlay.replaceChildren(
       ...this.context.hits(this.page).map(({ rect, active }) => {
         const hit = h('i', { class: active ? 'hit hit--active' : 'hit' })
@@ -88,18 +89,15 @@ export class Sheet {
         return spot
       }),
     )
+    if (focused) this.spot(focused)?.focus({ preventScroll: true })
   }
 
-  async #recover(): Promise<void> {
-    if (this.#retried || !this.#image || this.#image.src === PIXEL) return
-    this.#retried = true
-    if (await this.context.source.refresh() && this.#image) {
-      this.#image.src = this.context.source.thumbUrl(this.page)
-      this.#sharp = false
-      this.fill(true)
-    } else if (this.#image) {
-      this.#image.src = PIXEL
-    }
+  /** The element of a mark, also after the host has set its marks again. */
+  spot(mark: Mark): HTMLElement | undefined {
+    return [...this.#overlay?.querySelectorAll<HTMLElement>('.mark') ?? []].find((element) => {
+      const other = markOf(element)
+      return other?.sku === mark.sku && other.x === mark.x && other.y === mark.y
+    })
   }
 }
 

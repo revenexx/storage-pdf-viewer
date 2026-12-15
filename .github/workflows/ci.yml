@@ -20,4 +20,6 @@ jobs:
       - run: pnpm lint
       - run: pnpm test:types
       - run: pnpm test
+      # Uses the Chrome of the runner image.
+      - run: pnpm test:browser
       - run: pnpm build

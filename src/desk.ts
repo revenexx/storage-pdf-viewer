@@ -1,6 +1,6 @@
 import { h, place } from './dom'
 import { Sheet, type SheetContext } from './sheet'
-import type { Rect } from './types'
+import type { Mark, Rect } from './types'
 
 /** The enlarged view: the open pages in a scrollable area, with text to select. */
 export class Desk {
@@ -55,10 +55,13 @@ export class Desk {
       sheet.element.style.height = `${height}px`
       sheet.element.style.width = `${height / (ratios[index] as number)}px`
     })
-    this.#scroller?.style.setProperty('--sheet-height', `${height}px`)
+    scroller.classList.toggle('desk--zoomed', zoom > 1)
+    scroller.style.setProperty('--sheet-height', `${height}px`)
     scroller.scrollLeft = across * scroller.scrollWidth - scroller.clientWidth / 2
     scroller.scrollTop = down * scroller.scrollHeight - scroller.clientHeight / 2
   }
+
+  spot(mark: Mark): HTMLElement | undefined { return this.#sheets.find(sheet => sheet.page === mark.page)?.spot(mark) }
 
   draw(): void { for (const sheet of this.#sheets) sheet.drawOverlay() }
 

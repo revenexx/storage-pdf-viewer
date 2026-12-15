@@ -8,7 +8,7 @@ const en = {
   articles: 'Articles on this page', articlesMany: 'Articles on these pages', noArticles: 'No articles on this page', openArticles: 'Articles',
   open: 'View article', add: 'Add to cart', quantity: 'Quantity', other: 'More articles', article: 'Article',
   noContents: 'This document has no table of contents.', noSaved: 'Nothing saved yet. Save pages with the star.',
-  searching: 'Searching …', results: 'results', noResults: 'Nothing found.', loading: 'Loading …',
+  searching: 'Searching …', results: 'results', noResults: 'Nothing found.', searchFailed: 'Not all pages could be searched. Please try again.', contentsFailed: 'The table of contents could not be loaded.', loading: 'Loading …',
   errorLoad: 'The document could not be loaded.', errorForbidden: 'You cannot view this document.', retry: 'Try again',
   document: 'Document',
 }
@@ -24,7 +24,7 @@ const de: Messages = {
   articles: 'Artikel auf dieser Seite', articlesMany: 'Artikel auf diesen Seiten', noArticles: 'Keine Artikel auf dieser Seite', openArticles: 'Artikel',
   open: 'Zum Artikel', add: 'In den Warenkorb', quantity: 'Menge', other: 'Weitere Artikel', article: 'Artikel',
   noContents: 'Dieses Dokument hat kein Inhaltsverzeichnis.', noSaved: 'Noch nichts gemerkt. Seiten mit dem Stern merken.',
-  searching: 'Suche läuft …', results: 'Treffer', noResults: 'Nichts gefunden.', loading: 'Wird geladen …',
+  searching: 'Suche läuft …', results: 'Treffer', noResults: 'Nichts gefunden.', searchFailed: 'Nicht alle Seiten konnten durchsucht werden. Bitte erneut versuchen.', contentsFailed: 'Das Inhaltsverzeichnis konnte nicht geladen werden.', loading: 'Wird geladen …',
   errorLoad: 'Das Dokument konnte nicht geladen werden.', errorForbidden: 'Sie können dieses Dokument nicht ansehen.', retry: 'Erneut versuchen',
   document: 'Dokument',
 }

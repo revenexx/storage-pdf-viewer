@@ -1,6 +1,7 @@
 # Third-party code
 
-The built files contain [page-flip](https://github.com/Nodlik/StPageFlip) 2.0.7:
+The built files contain [page-flip](https://github.com/Nodlik/StPageFlip) 2.0.7,
+with the changes listed at the top of `src/vendor/page-flip.js`:
 
 ```
 MIT License

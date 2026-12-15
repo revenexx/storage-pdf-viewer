@@ -112,6 +112,68 @@ describe('a signed address', () => {
   })
 })
 
+describe('a source that changes or fails', () => {
+  it('forgets the search of the last document', async () => {
+    const element = await open()
+    expect(await element.search('Nr33')).toHaveLength(1)
+    $(element, '[data-tab=search]').click()
+    expect(all(element, '[data-hit]')).toHaveLength(1)
+    const ready = event(element, 'ready')
+    element.setAttribute('src', 'https://cdn.test/other.pdf')
+    await ready
+    expect(all(element, '[data-hit]')).toHaveLength(0)
+  })
+
+  it('says when pages could not be searched', async () => {
+    const element = await open()
+    answer = url => url.searchParams.get('d') === 'text' ? new Response('', { status: 500 }) : undefined
+    $(element, '[data-tab=search]').click()
+    await element.search('Nr33')
+    expect($(element, '.panel').textContent).toContain('Not all pages could be searched')
+  })
+
+  it('loads the contents again after a failure', async () => {
+    const element = await open()
+    answer = url => url.searchParams.get('d') === 'outline' ? new Response('', { status: 500 }) : undefined
+    $(element, '[data-tab=contents]').click()
+    await vi.waitFor(() => expect($(element, '.panel').textContent).toContain('could not be loaded'))
+    answer = () => undefined
+    $(element, '[data-tab=contents]').click()
+    await vi.waitFor(() => expect(all(element, '.panel .row')).toHaveLength(2))
+  })
+})
+
+describe('the host', () => {
+  it('may set properties before the element is defined', async () => {
+    const element = document.createElement('rx-flipbook-late') as RxFlipbook
+    const renew = async () => 'https://cdn.test/k.pdf'
+    const marks = [{ page: 5, sku: '1', x: 0, y: 0, w: 0.1, h: 0.1 }]
+    Object.assign(element, { marks, renewSrc: renew, page: 5 })
+    element.setAttribute('src', 'https://cdn.test/k.pdf')
+    element.setAttribute('flip', 'off')
+    document.body.append(element)
+    const ready = event(element, 'ready')
+    customElements.define('rx-flipbook-late', class extends RxFlipbook {})
+    await ready
+    expect(element.marks).toEqual(marks)
+    expect(element.renewSrc).toBe(renew)
+    expect(element.pages).toEqual([4, 5])
+    expect(all(element, '.mark')).toHaveLength(1)
+  })
+
+  it('may set articles without taking the focus away', async () => {
+    const element = await open({ page: '2' }, (viewer) => { viewer.marks = [{ page: 2, sku: '1', x: 0, y: 0, w: 0.1, h: 0.1 }] })
+    const focused = () => element.shadowRoot?.activeElement as HTMLElement
+    $(element, '.mark').focus()
+    element.articles = { 1: { name: 'Switch' } }
+    expect(focused().className).toContain('mark')
+    expect(focused().getAttribute('aria-label')).toContain('Switch')
+    $(element, '.article__text').focus()
+    element.articles = { 1: { name: 'Socket' } }
+    expect(focused().textContent).toContain('Socket')
+  })
+})
+
 describe('articles', () => {
   const marks = [
     { page: 2, sku: '100', x: 0.1, y: 0.1, w: 0.1, h: 0.02 },

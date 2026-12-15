@@ -38,9 +38,9 @@ export class RxFlipbook extends Base {
   static readonly observedAttributes = ['src', 'page', 'mode', 'flip', 'lang', 'target', 'editable']
 
   /** Asked for a fresh `src` when a signed address ran out. */
-  renewSrc: (() => Promise<string>) | undefined
-  /** Builds the link a reader copies. Default: this page with `#p=`. */
-  linkFor: ((page: number) => string) | undefined
+  declare renewSrc: (() => Promise<string>) | undefined
+  /** Builds the link a reader copies. Default: this page with `#p=`, which the viewer reads. */
+  declare linkFor: ((page: number) => string) | undefined
 
   #root: ShadowRoot
   #source: DocumentSource | undefined
@@ -49,6 +49,7 @@ export class RxFlipbook extends Base {
   #desk!: Desk
   #resize: ResizeObserver | undefined
   #size = ''
+  #wasNarrow = false
   #run = 0
 
   #page = 1
@@ -63,8 +64,10 @@ export class RxFlipbook extends Base {
   #hit = -1
   #query = ''
   #searchRun = 0
+  #searchFailed = false
   #saved: number[] = []
   #ui: Record<string, HTMLElement> = {}
+  #popMark: Mark | undefined
   #toast: ReturnType<typeof setTimeout> | undefined
 
   constructor() {
@@ -112,6 +115,8 @@ export class RxFlipbook extends Base {
       this.#page = to
       return
     }
+    // First end a running turn: only then the open pages are the real ones.
+    this.#book.settle()
     if (this.pages.includes(to)) return
     if (this.#book.shown) {
       this.#book.go(to)
@@ -128,6 +133,7 @@ export class RxFlipbook extends Base {
     this.#query = query.trim()
     this.#hits = []
     this.#hit = -1
+    this.#searchFailed = false
     if (!source || this.#query.length < 2) {
       this.#drawSearch(false)
       this.#redraw()
@@ -136,12 +142,13 @@ export class RxFlipbook extends Base {
     this.#drawSearch(true)
     const block = source.manifest.text_block_pages
     const found: Hit[][] = []
+    let failed = false
     const blocks = Array.from({ length: Math.ceil(source.pageCount / block) }, (_, index) => index)
     const work = async (): Promise<void> => {
       for (let index = blocks.shift(); index !== undefined && run === this.#searchRun; index = blocks.shift()) {
         const hits: Hit[] = []
         for (let page = index * block + 1; page <= Math.min((index + 1) * block, source.pageCount); page++) {
-          hits.push(...findOnPage(page, await source.words(page).catch(() => []), this.#query))
+          hits.push(...findOnPage(page, await source.words(page).catch(() => { failed = true; return [] }), this.#query))
         }
         found[index] = hits
       }
@@ -149,6 +156,7 @@ export class RxFlipbook extends Base {
     await Promise.all([work(), work(), work(), work()])
     if (run !== this.#searchRun) return []
     this.#hits = found.flat()
+    this.#searchFailed = failed
     this.#drawSearch(false)
     this.#redraw()
     return this.#hits
@@ -159,10 +167,19 @@ export class RxFlipbook extends Base {
   connectedCallback(): void {
     const attribute = Number(this.getAttribute('page'))
     if (attribute >= 1) this.#page = Math.round(attribute)
+    // What the host set before the element was defined hides our setters.
+    for (const name of ['marks', 'articles', 'page'] as const) {
+      const own = Object.getOwnPropertyDescriptor(this, name)
+      if (!own) continue
+      delete (this as Partial<RxFlipbook>)[name]
+      Object.assign(this, { [name]: own.value })
+    }
+    this.#page = this.#linked() ?? this.#page
     this.#build()
     this.#resize = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(() => this.#resized())
     this.#resize?.observe(this)
     document.addEventListener('keydown', this.#key)
+    window.addEventListener('hashchange', this.#hash)
     void this.#load()
   }
 
@@ -171,6 +188,7 @@ export class RxFlipbook extends Base {
     this.#searchRun++
     this.#resize?.disconnect()
     document.removeEventListener('keydown', this.#key)
+    window.removeEventListener('hashchange', this.#hash)
     clearTimeout(this.#toast)
     this.#book?.hide()
     this.#desk?.hide()
@@ -197,11 +215,16 @@ export class RxFlipbook extends Base {
     const run = ++this.#run
     this.#source = undefined
     this.#outline = undefined
+    this.#searchRun++
+    this.#query = ''
+    this.#hits = []
+    this.#hit = -1
+    this.#searchFailed = false
     const src = this.getAttribute('src')
     if (!src) return
     this.#message(this.#t.loading)
-    const renew = this.renewSrc ? () => (this.renewSrc as () => Promise<string>)() : undefined
-    const source = new DocumentSource(src, renew)
+    // Looked up when it is needed: the host may set it after the element is there.
+    const source = new DocumentSource(src, () => this.renewSrc?.())
     try {
       await source.load()
     } catch (error) {
@@ -245,6 +268,7 @@ export class RxFlipbook extends Base {
 
   #show(rebuild = false): void {
     if (!this.#source) return
+    this.#book.settle()
     const flat = this.#zoom === 1 && !this.#editable && this.#animated()
     if (flat) {
       this.#desk.hide()
@@ -266,12 +290,12 @@ export class RxFlipbook extends Base {
 
   #resized(): void {
     const size = `${this.clientWidth}x${this.clientHeight}`
-    if (size === this.#size) return
-    const wasNarrow = Number(this.#size.split('x')[0]) < NARROW
-    const first = this.#size === ''
+    // Hidden, for example in a closed tab: nothing to lay out yet.
+    if (size === this.#size || !this.clientWidth) return
     this.#size = size
     this.#closePop()
-    if (!first && wasNarrow !== this.#narrow()) {
+    if (this.#wasNarrow !== this.#narrow()) {
+      this.#wasNarrow = this.#narrow()
       if (this.#narrow()) this.#side = this.#list = false
       this.#layout()
       this.#show(true)
@@ -383,7 +407,8 @@ export class RxFlipbook extends Base {
     style.textContent = css
     this.#root.replaceChildren(style, ui.root)
     // Measured only now: without its style the element has no width.
-    if (this.#narrow()) this.#side = this.#list = false
+    this.#wasNarrow = this.#narrow()
+    if (this.#wasNarrow) this.#side = this.#list = false
 
     const context: SheetContext = {
       get source() { return source() },
@@ -450,6 +475,7 @@ export class RxFlipbook extends Base {
   }
 
   #step(direction: 1 | -1): void {
+    this.#book.settle()
     const pages = this.pages
     const to = direction === 1 ? (pages[pages.length - 1] as number) + 1 : (pages[0] as number) - 1
     if (to >= 1 && to <= this.pageCount) this.goTo(to)
@@ -503,18 +529,21 @@ export class RxFlipbook extends Base {
   #thumbs(pages: number[]): HTMLElement {
     const source = this.#source as DocumentSource
     return h('div', { class: 'thumbs' }, ...pages.map((page) => {
-      const image = h('img', { alt: '', loading: 'lazy', decoding: 'async', src: source.thumbUrl(page) })
+      const image = h('img', { alt: '', loading: 'lazy', decoding: 'async' })
+      source.show(image, () => source.thumbUrl(page))
       image.style.aspectRatio = `1 / ${source.ratio(page)}`
       return h('button', { 'type': 'button', 'class': 'thumb', 'data-page': page, 'aria-label': `${this.#t.page} ${page}`, 'onclick': () => this.#jump(page) }, image, String(page))
     }))
   }
 
   async #drawContents(panel: HTMLElement, source: DocumentSource): Promise<void> {
-    this.#outline ??= source.outline().catch(() => [])
-    const entries = await this.#outline
+    const outline = this.#outline ??= source.outline()
+    const entries = await outline.catch(() => undefined)
+    // Not kept, so opening the tab again tries again.
+    if (!entries && this.#outline === outline) this.#outline = undefined
     if (this.#tab !== 'contents' || source !== this.#source) return
-    if (!entries.length) {
-      panel.replaceChildren(h('p', { class: 'note' }, this.#t.noContents))
+    if (!entries?.length) {
+      panel.replaceChildren(h('p', { class: 'note', role: 'status' }, entries ? this.#t.noContents : this.#t.contentsFailed))
       return
     }
     panel.replaceChildren(...entries.map((entry) => {
@@ -529,11 +558,11 @@ export class RxFlipbook extends Base {
     const panel = this.#ui.panel
     if (this.#tab !== 'search' || !panel) return
     if (running || this.#query.length < 2 || !this.#hits.length) {
-      panel.replaceChildren(h('p', { class: 'note', role: 'status' }, running ? this.#t.searching : this.#query.length < 2 ? this.#t.searchPlaceholder : this.#t.noResults))
+      panel.replaceChildren(h('p', { class: 'note', role: 'status' }, running ? this.#t.searching : this.#query.length < 2 ? this.#t.searchPlaceholder : this.#searchFailed ? this.#t.searchFailed : this.#t.noResults))
       return
     }
     const shown = this.#hits.slice(0, 300)
-    panel.replaceChildren(h('p', { class: 'note', role: 'status' }, `${this.#hits.length} ${this.#t.results}`), ...shown.map((hit, index) =>
+    panel.replaceChildren(h('p', { class: 'note', role: 'status' }, `${this.#hits.length} ${this.#t.results}${this.#searchFailed ? `. ${this.#t.searchFailed}` : ''}`), ...shown.map((hit, index) =>
       h('button', { 'type': 'button', 'class': 'row', 'data-hit': index, 'aria-current': index === this.#hit, 'onclick': () => this.#openHit(index) },
         h('span', {}, hit.before ? `${hit.before} ` : '', h('mark', {}, hit.match), hit.after ? ` ${hit.after}` : ''), h('small', {}, String(hit.page)))))
   }
@@ -580,6 +609,8 @@ export class RxFlipbook extends Base {
   #drawList(): void {
     const box = this.#ui.articles
     if (!box) return
+    const focused = box.contains(this.#root.activeElement) ? this.#root.activeElement : null
+    const focusedSku = focused?.closest<HTMLElement>('.article')?.dataset.sku
     const pages = this.pages
     ;(this.#ui.listTitle as HTMLElement).textContent = pages.length > 1 ? this.#t.articlesMany : this.#t.articles
     const first = new Map<string, number>()
@@ -599,6 +630,10 @@ export class RxFlipbook extends Base {
       ...(families.get(family) as string[]).map(sku => this.#row(sku, first.get(sku) as number)),
     ]).filter(node => node !== null))
     if (!first.size) box.append(h('p', { class: 'note' }, this.#t.noArticles))
+    if (focused && focusedSku !== undefined) {
+      const row = [...box.querySelectorAll<HTMLElement>('.article')].find(candidate => candidate.dataset.sku === focusedSku)
+      row?.querySelector<HTMLElement>(focused.classList.contains('icon') ? '.icon' : '.article__text')?.focus({ preventScroll: true })
+    }
     this.#layout()
   }
 
@@ -633,7 +668,7 @@ export class RxFlipbook extends Base {
   }
 
   #openArticle(sku: string, page: number): void {
-    const url = this.#articles[sku]?.url
+    const url = webAddress(this.#articles[sku]?.url)
     const event = new CustomEvent('article-open', { detail: { sku, page, url }, bubbles: true, composed: true, cancelable: true })
     // The host may route by itself; otherwise the address is opened.
     if (this.dispatchEvent(event) && url) window.location.assign(url)
@@ -671,15 +706,15 @@ export class RxFlipbook extends Base {
     pop.style.left = `${left}px`
     pop.style.top = `${top}px`
     this.#ui.pop = pop
-    this.#ui.popAnchor = anchor as HTMLElement
+    this.#popMark = mark
     pop.querySelector<HTMLElement>('.button')?.focus({ preventScroll: true })
   }
 
   #closePop(focus = false): void {
     this.#ui.pop?.remove()
-    if (focus) this.#ui.popAnchor?.focus?.({ preventScroll: true })
+    if (focus && this.#popMark) (this.#book.shown ? this.#book : this.#desk).spot(this.#popMark)?.focus({ preventScroll: true })
     delete this.#ui.pop
-    delete this.#ui.popAnchor
+    this.#popMark = undefined
   }
 
   // ---- input --------------------------------------------------------------------------------------
@@ -743,11 +778,17 @@ export class RxFlipbook extends Base {
 
   #wheel = 0
 
-  /** Keys work when the viewer, or nothing on the page, has the focus. */
+  /**
+   * Keys belong to the viewer when it has the focus. Without any focus on the
+   * page it takes the left and right arrow only, and only under the pointer.
+   */
   #key = (event: KeyboardEvent): void => {
     if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || !this.#source) return
     const inside = event.composedPath().includes(this)
-    if (!inside && document.activeElement && document.activeElement !== document.body) return
+    if (!inside) {
+      if (document.activeElement && document.activeElement !== document.body) return
+      if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || !this.matches(':hover')) return
+    }
     const target = event.composedPath()[0]
     const typing = target instanceof HTMLElement && target.matches('input, textarea, select')
     if (event.key === 'Escape' && this.#ui.pop) {
@@ -804,6 +845,17 @@ export class RxFlipbook extends Base {
     if (this.#tab === 'saved') this.#drawTab()
   }
 
+  /** The page of a link made by `#copyLink`. */
+  #linked(): number | undefined {
+    const page = Number(/^#p=(\d+)$/.exec(location.hash)?.[1])
+    return page >= 1 ? page : undefined
+  }
+
+  #hash = (): void => {
+    const page = this.#linked()
+    if (page) this.goTo(page)
+  }
+
   async #copyLink(): Promise<void> {
     const url = new URL(location.href)
     url.hash = `p=${this.#page}`
@@ -835,14 +887,24 @@ export class RxFlipbook extends Base {
     inner.head.append(style)
     await Promise.all(pages.map(page => new Promise<void>((resolve) => {
       const image = inner.createElement('img')
-      image.onload = image.onerror = () => resolve()
-      image.src = source.pageUrl(page)
+      image.addEventListener('load', () => resolve())
+      source.show(image, () => source.pageUrl(page), resolve)
       inner.body.append(image)
     })))
     const view = frame.contentWindow as Window
     view.addEventListener('afterprint', () => setTimeout(() => frame.remove()))
     view.focus()
     view.print()
+  }
+}
+
+/** Only addresses of web pages. Article data may come from outside, and `javascript:` would run in the shop. */
+function webAddress(url: string | undefined): string | undefined {
+  if (!url) return undefined
+  try {
+    return ['http:', 'https:'].includes(new URL(url, document.baseURI).protocol) ? url : undefined
+  } catch {
+    return undefined
   }
 }
 

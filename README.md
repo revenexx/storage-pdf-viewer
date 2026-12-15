@@ -53,7 +53,10 @@ viewer.linkFor = page => `https://shop.example.com/catalogue/2027?page=${page}`
 
 - Positions are relative to the page, 0 to 1, from the top left.
 - Set `articles` again whenever you know more, for example after `page-change`.
-- `renewSrc` is asked once when a signed address ran out while the viewer is open.
+- `renewSrc` is asked when a signed address ran out while the viewer is open.
+- Without `linkFor` the copied link ends in `#p=50`, and a viewer on that page opens it.
+  This wins over `page`.
+- Only `http` and `https` addresses in `url` are opened and reported.
 - `goTo(page)` and `search(query)` can be called.
 
 ## Events
@@ -82,4 +85,5 @@ is the one of the page.
 
 ## Development
 
-`pnpm test`, `pnpm lint`, `pnpm test:types`, `pnpm build`. Releases use changesets.
+`pnpm test`, `pnpm lint`, `pnpm test:types`, `pnpm build`. `pnpm test:browser` checks
+turning, touch and layout in an installed Chrome. Releases use changesets.

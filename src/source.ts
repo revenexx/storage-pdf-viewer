@@ -13,10 +13,12 @@ export class SourceError extends Error {
  */
 export class DocumentSource {
   manifest!: Manifest
+  /** Counts the addresses, so that a failure of an old one asks for no other. */
+  #version = 0
   #blocks = new Map<number, Promise<Record<string, Word[]>>>()
-  #renewing: Promise<void> | undefined
+  #renewing: Promise<boolean> | undefined
 
-  constructor(private src: string, private readonly renew?: () => Promise<string>) {}
+  constructor(private src: string, private readonly renew?: () => Promise<string> | undefined) {}
 
   async load(): Promise<void> {
     const manifest = await this.#json<Manifest>({ d: 'manifest' })
@@ -51,18 +53,46 @@ export class DocumentSource {
     return (await loading)[page] ?? []
   }
 
-  /** An image failed: get a fresh address if the old one can have run out. */
-  async refresh(): Promise<boolean> {
-    if (!this.renew) return false
-    this.#renewing ??= this.renew()
-      .then((src) => { this.src = src })
-      .finally(() => { this.#renewing = undefined })
-    try {
-      await this.#renewing
-      return true
-    } catch {
-      return false
+  /**
+   * Loads an image. When it fails, the address may have run out: it is tried
+   * again with the current one, and once with a renewed one.
+   */
+  show(image: HTMLImageElement, address: () => string, failed?: () => void): void {
+    let used = this.#version
+    let renewed = false
+    const load = () => {
+      used = this.#version
+      image.src = address()
     }
+    image.addEventListener('load', () => { renewed = false })
+    image.addEventListener('error', () => void (async () => {
+      if (used === this.#version) {
+        if (renewed) return failed?.()
+        renewed = true
+      }
+      if (await this.#refresh(used)) load()
+      else failed?.()
+    })())
+    load()
+  }
+
+  /** True when there is a newer address than the one that was used. */
+  async #refresh(used: number): Promise<boolean> {
+    if (used !== this.#version) return true
+    this.#renewing ??= (async () => {
+      try {
+        const src = await this.renew?.()
+        if (!src) return false
+        this.src = src
+        this.#version++
+        return true
+      } catch {
+        return false
+      } finally {
+        this.#renewing = undefined
+      }
+    })()
+    return this.#renewing
   }
 
   #url(query: Record<string, string | number>): string {
@@ -74,8 +104,13 @@ export class DocumentSource {
   }
 
   async #json<T>(query: Record<string, string | number>): Promise<T> {
+    let used = this.#version
     let response = await this.#fetch(query)
-    if (response.status === 403 && await this.refresh()) response = await this.#fetch(query)
+    // Twice: the address may have changed meanwhile and run out again.
+    for (let attempt = 0; attempt < 2 && response.status === 403 && await this.#refresh(used); attempt++) {
+      used = this.#version
+      response = await this.#fetch(query)
+    }
     if (response.status === 403) throw new SourceError('forbidden')
     if (!response.ok) throw new SourceError('load')
     try {

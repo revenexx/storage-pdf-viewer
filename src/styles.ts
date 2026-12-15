@@ -64,7 +64,8 @@ h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 .mark--unknown{box-shadow:0 0 0 2px #d1242f;background:rgba(209,36,47,.12)}
 .hit{position:absolute;background:rgba(255,213,0,.45);mix-blend-mode:multiply;border-radius:2px}
 .hit--active{background:rgba(255,140,0,.6)}
-.desk{position:absolute;inset:0;overflow:auto;display:flex;outline:0;touch-action:pan-x pan-y;overscroll-behavior:contain}
+.desk{position:absolute;inset:0;overflow:auto;display:flex;outline:0;touch-action:pan-x pan-y}
+.desk--zoomed{overscroll-behavior:contain}
 .desk__row{display:flex;margin:auto;position:relative;flex:none}
 .desk .sheet{flex:none}
 .desk--panning,.desk--panning *{cursor:grabbing!important}
