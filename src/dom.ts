@@ -37,6 +37,11 @@ const ICONS = {
   close: 'M6 6l12 12M18 6 6 18',
   cart: 'M4 5h2l2 10h9l2-7H7M9.500 19h.01M16 19h.01',
   tag: 'M4 4h7l9 9-7 7-9-9zM8 8h.01',
+  mail: 'M4 6h16v12H4zM4 7l8 6 8-6',
+  book: 'M12 6c-2-1.500-5-2-8-1.500V19c3-.500 6 0 8 1.500 2-1.500 5-2 8-1.500V4.500C17 4 14 4.500 12 6zM12 6v14.500',
+  open: 'M7 17 17 7M9 7h8v8',
+  right: 'M4 5h16v14H4zM14.500 5v14',
+  bottom: 'M4 5h16v14H4zM4 14.500h16',
 } as const
 
 export type IconName = keyof typeof ICONS

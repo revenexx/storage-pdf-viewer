@@ -29,6 +29,23 @@ export interface Article {
   step?: number
 }
 
+/**
+ * A further choice in the box of an article, offered by the host: a request by
+ * e-mail, a search in the shop. The viewer only shows it and reports the choice
+ * with `article-action`.
+ */
+export interface ArticleAction {
+  /** Comes back with the event. */
+  id: string
+  label: string
+  /** A second, quieter line, for example the address a request goes to. */
+  hint?: string
+  icon?: 'search' | 'mail' | 'link' | 'cart' | 'tag' | 'book'
+}
+
+/** An article to put into the cart, with its quantity. */
+export interface CartLine { sku: string, quantity: number, page: number }
+
 export interface Manifest {
   format: number
   revision: string
@@ -47,7 +64,11 @@ export interface FlipbookEvents {
   'ready': { pageCount: number }
   'page-change': { page: number, pages: number[] }
   'article-open': { sku: string, page: number, url?: string }
-  'add-to-cart': { sku: string, quantity: number, page: number }
+  'add-to-cart': CartLine
+  /** "Add all to cart" in the list: every orderable article of the open pages. */
+  'add-many-to-cart': { items: CartLine[] }
+  /** One of the host's `actions` was chosen in the box of an article. */
+  'article-action': { id: string, sku: string, page: number }
   'mark-select': { mark: Mark }
   'mark-create': { page: number } & Rect
   'error': { reason: 'load' | 'format' | 'forbidden' }

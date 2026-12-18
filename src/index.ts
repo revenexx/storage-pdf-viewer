@@ -19,16 +19,18 @@ import { findOnPage, type Hit } from './search'
 import { markOf, type SheetContext } from './sheet'
 import { DocumentSource, SourceError } from './source'
 import { css } from './styles'
-import type { Article, FlipbookEvents, Mark, OutlineEntry } from './types'
+import type { Article, ArticleAction, CartLine, FlipbookEvents, Mark, OutlineEntry } from './types'
 
 export { findOnPage, normalize } from './search'
-export type { Article, FlipbookEvents, Manifest, Mark, OutlineEntry, Rect, Word } from './types'
+export type { Article, ArticleAction, CartLine, FlipbookEvents, Manifest, Mark, OutlineEntry, Rect, Word } from './types'
 
 export const TAG_NAME = 'rx-flipbook'
 
 const ZOOMS = [1, 1.5, 2, 3, 4]
 const NARROW = 760
 type Tab = 'pages' | 'contents' | 'search' | 'saved'
+type ListPosition = 'right' | 'bottom'
+const LIST_POSITION_KEY = 'rx-flipbook:list-position'
 type Reason = FlipbookEvents['error']['reason']
 
 type Listener<K extends keyof FlipbookEvents> = (this: RxFlipbook, event: CustomEvent<FlipbookEvents[K]>) => unknown
@@ -46,7 +48,7 @@ const Base = (typeof HTMLElement === 'undefined' ? class {} : HTMLElement) as ty
 
 // eslint-disable-next-line @typescript-eslint/no-unsafe-declaration-merging
 export class RxFlipbook extends Base {
-  static readonly observedAttributes = ['src', 'page', 'mode', 'flip', 'lang', 'target', 'editable']
+  static readonly observedAttributes = ['src', 'page', 'mode', 'flip', 'lang', 'target', 'editable', 'list-position']
 
   /** Asked for a fresh `src` when a signed address ran out. */
   declare renewSrc: (() => Promise<string>) | undefined
@@ -73,6 +75,8 @@ export class RxFlipbook extends Base {
   #list = true
   #marks = new Map<number, Mark[]>()
   #articles: Record<string, Article> = {}
+  #actions: ArticleAction[] = []
+  #listAt: ListPosition | undefined
   #hits: Hit[] = []
   #hit = -1
   #query = ''
@@ -112,6 +116,14 @@ export class RxFlipbook extends Base {
     if (mark && JSON.stringify(before[mark.sku]) !== JSON.stringify(this.#articles[mark.sku])) this.#refreshPop(mark)
   }
 
+  /** Further choices in the box of an article. Chosen, they arrive as `article-action`. */
+  get actions(): ArticleAction[] { return this.#actions }
+  set actions(actions: ArticleAction[]) {
+    this.#actions = Array.isArray(actions) ? actions.filter(action => action && typeof action.id === 'string' && typeof action.label === 'string') : []
+    const mark = this.#popMark
+    if (mark) this.#refreshPop(mark)
+  }
+
   get page(): number { return this.#page }
   set page(page: number) { this.goTo(page) }
 
@@ -127,6 +139,9 @@ export class RxFlipbook extends Base {
   set target(target: string) { this.#reflect('target', target) }
   get editable(): boolean { return this.#editable }
   set editable(editable: boolean) { this.toggleAttribute('editable', Boolean(editable)) }
+  /** Where the article list stands: `right` or `bottom`. The reader can switch it; the choice is kept. */
+  get listPosition(): ListPosition { return this.#listPosition() }
+  set listPosition(position: ListPosition) { this.#reflect('list-position', position) }
 
   #reflect(name: string, value: string | null | undefined): void {
     if (value === null || value === undefined || value === '') this.removeAttribute(name)
@@ -212,7 +227,7 @@ export class RxFlipbook extends Base {
 
   connectedCallback(): void {
     // What the host set before the element was defined hides our setters.
-    for (const name of ['src', 'mode', 'flip', 'target', 'editable', 'marks', 'articles', 'page'] as const) {
+    for (const name of ['src', 'mode', 'flip', 'target', 'editable', 'listPosition', 'marks', 'articles', 'actions', 'page'] as const) {
       const own = Object.getOwnPropertyDescriptor(this, name)
       if (!own) continue
       delete (this as Partial<RxFlipbook>)[name]
@@ -250,6 +265,7 @@ export class RxFlipbook extends Base {
     }
     if (name === 'page') this.goTo(Number(after))
     else if (name === 'target') this.#redraw()
+    else if (name === 'list-position') this.#layout()
     else if (name === 'mode' || name === 'flip') {
       this.#single = undefined
       this.#show(true)
@@ -308,6 +324,28 @@ export class RxFlipbook extends Base {
   get #editable(): boolean { return this.hasAttribute('editable') && this.getAttribute('editable') !== 'false' }
 
   #narrow(): boolean { return this.clientWidth > 0 && this.clientWidth < NARROW }
+
+  /** The reader's choice wins over the host's default. */
+  #listPosition(): ListPosition {
+    if (this.#listAt) return this.#listAt
+    let kept: string | null = null
+    try {
+      kept = localStorage.getItem(LIST_POSITION_KEY)
+    } catch {
+      // Private mode: the host's default.
+    }
+    return kept === 'bottom' || kept === 'right' ? kept : this.getAttribute('list-position') === 'bottom' ? 'bottom' : 'right'
+  }
+
+  #setListPosition(position: ListPosition): void {
+    this.#listAt = position
+    try {
+      localStorage.setItem(LIST_POSITION_KEY, position)
+    } catch {
+      // Private mode: kept as long as the page.
+    }
+    this.#layout()
+  }
 
   #isSingle(): boolean {
     if (this.#editable || this.#narrow()) return true
@@ -419,6 +457,7 @@ export class RxFlipbook extends Base {
       'onfocus': () => page.select(),
     })
 
+    ui.query = query
     ui.sideButton = button('panel', t.toggleSide, () => { this.#side = !this.#side; if (this.#narrow()) this.#list = false; this.#layout() })
     ui.page = page
     ui.count = h('span')
@@ -458,10 +497,18 @@ export class RxFlipbook extends Base {
     this.#stageEvents(ui.stage)
 
     ui.listTitle = h('h2')
-    ui.articles = h('div', { class: 'panel' })
+    ui.listCount = h('span', { class: 'count' })
+    ui.articles = h('div', { class: 'panel articles' })
+    const place = (position: ListPosition, name: IconName, label: string) =>
+      h('button', { 'type': 'button', 'class': 'seg', 'data-position': position, 'aria-label': label, 'title': label, 'onclick': () => this.#setListPosition(position) }, icon(name))
+    ui.places = h('div', { class: 'segs medium', role: 'group' }, place('right', 'right', t.listRight), place('bottom', 'bottom', t.listBottom))
+    ui.savePages = h('button', { type: 'button', class: 'pill', onclick: () => this.#toggleSaved() }, icon('star'), h('span'))
+    ui.addAll = h('button', { type: 'button', class: 'button button--small', onclick: () => this.#addAll() }, icon('cart'), t.addAll)
     // Closing the list leaves the side panel as it is.
     ui.list = h('aside', { 'class': 'list', 'aria-label': t.articles },
-      h('div', { class: 'list__head' }, ui.listTitle, button('close', t.close, () => { this.#list = false; this.#layout() })), ui.articles)
+      h('div', { class: 'list__head' }, h('div', { class: 'list__title' }, ui.listTitle, ui.listCount), ui.places, button('close', t.close, () => { this.#list = false; this.#layout() })),
+      h('div', { class: 'list__tools' }, ui.savePages, ui.addAll),
+      ui.articles)
     ui.live = h('div', { 'class': 'visually-hidden', 'aria-live': 'polite' })
 
     ui.root = h('div', { class: 'root' }, bar, ui.side, ui.stage, ui.list, ui.live)
@@ -493,9 +540,12 @@ export class RxFlipbook extends Base {
   }
 
   #layout(): void {
-    const { side, list, reopen, sideButton } = this.#ui
+    const { side, list, reopen, sideButton, root } = this.#ui
     if (!side || !list || !reopen || !sideButton) return
     const hasMarks = this.#marks.size > 0 && !this.#editable
+    const position = this.#listPosition()
+    root?.classList.toggle('root--bottom', position === 'bottom')
+    for (const button of this.#root.querySelectorAll<HTMLElement>('[data-position]')) button.setAttribute('aria-pressed', String(button.dataset.position === position))
     side.hidden = !this.#side
     list.hidden = !this.#list || !hasMarks
     reopen.hidden = this.#list || !hasMarks
@@ -535,6 +585,9 @@ export class RxFlipbook extends Base {
     ui.save?.setAttribute('aria-pressed', String(saved))
     ui.save?.setAttribute('aria-label', saved ? this.#t.unsave : this.#t.save)
     ;(ui.save as HTMLElement).hidden = this.#editable
+    ui.savePages?.setAttribute('aria-pressed', String(saved))
+    const pill = ui.savePages?.querySelector('span')
+    if (pill) pill.textContent = saved ? this.#t.pagesSaved : this.#t.savePages
     if (count) (ui.live as HTMLElement).textContent = `${this.#t.page} ${pages.join(', ')} ${this.#t.of} ${count}`
   }
 
@@ -673,47 +726,109 @@ export class RxFlipbook extends Base {
   #drawList(): void {
     const box = this.#ui.articles
     if (!box) return
-    const focused = box.contains(this.#root.activeElement) ? this.#root.activeElement : null
+    const t = this.#t
+    const active = this.#root.activeElement
+    const focused = box.contains(active) ? active as HTMLElement : null
     const focusedSku = focused?.closest<HTMLElement>('.article')?.dataset.sku
+    const focusedPart = focused?.matches('.quantity') ? '.quantity' : focused?.matches('.button') ? '.article__buy .button' : '.article__text'
+    const typed = new Map([...box.querySelectorAll<HTMLInputElement>('.article .quantity')]
+      .filter(input => input.value !== input.defaultValue).map(input => [input.closest<HTMLElement>('.article')?.dataset.sku ?? '', input.value]))
     const pages = this.pages
-    ;(this.#ui.listTitle as HTMLElement).textContent = pages.length > 1 ? this.#t.articlesMany : this.#t.articles
-    const first = new Map<string, number>()
-    for (const page of pages) for (const mark of this.#marks.get(page) ?? []) if (!first.has(mark.sku)) first.set(mark.sku, page)
+    ;(this.#ui.listTitle as HTMLElement).textContent = pages.length > 1 ? t.articlesMany : t.articles
 
-    const families = new Map<string, string[]>()
-    for (const sku of first.keys()) {
-      const family = this.#articles[sku]?.family ?? ''
-      const list = families.get(family)
-      if (list) list.push(sku)
-      else families.set(family, [sku])
+    // Every article once, under the first open page that shows it.
+    const byPage = new Map<number, string[]>()
+    const seen = new Set<string>()
+    for (const page of pages) {
+      for (const mark of this.#marks.get(page) ?? []) {
+        if (seen.has(mark.sku)) continue
+        seen.add(mark.sku)
+        const list = byPage.get(page)
+        if (list) list.push(mark.sku)
+        else byPage.set(page, [mark.sku])
+      }
     }
-    // Articles without a family come last, under a heading only if there are others.
-    const order = [...families.keys()].sort((a, b) => Number(a === '') - Number(b === ''))
-    box.replaceChildren(...order.flatMap(family => [
-      family || order.length > 1 ? h('h3', { class: 'family' }, family || this.#t.other) : null,
-      ...(families.get(family) as string[]).map(sku => this.#row(sku, first.get(sku) as number)),
-    ]).filter(node => node !== null))
-    if (!first.size) box.append(h('p', { class: 'note' }, this.#t.noArticles))
+    ;(this.#ui.listCount as HTMLElement).textContent = seen.size ? String(seen.size) : ''
+
+    const sections = [...byPage].map(([page, skus]) => {
+      const families = new Map<string, string[]>()
+      for (const sku of skus) {
+        const family = this.#articles[sku]?.family ?? ''
+        const list = families.get(family)
+        if (list) list.push(sku)
+        else families.set(family, [sku])
+      }
+      // Articles without a family come last, under a heading only if there are others.
+      const order = [...families.keys()].sort((a, b) => Number(a === '') - Number(b === ''))
+      return h('section', { 'class': 'page-group', 'data-group': page },
+        h('div', { class: 'page-group__head' }, h('span', {}, `${t.page} ${page}`), h('small', {}, `${skus.length} ${t.count}`)),
+        ...order.map((family) => {
+          const rows = (families.get(family) as string[]).map(sku => this.#row(sku, page, typed.get(sku)))
+          const list = h('div', { class: 'rows' }, ...rows)
+          if (!family && order.length === 1) return h('div', { class: 'family-group' }, list)
+          return h('details', { class: 'family-group', open: true },
+            h('summary', {}, h('h3', { class: 'family' }, family || t.other), h('span', { class: 'count' }, String(rows.length)), icon('next')),
+            list)
+        }))
+    })
+    box.replaceChildren(...sections)
+    if (!seen.size) box.append(h('p', { class: 'note' }, t.noArticles))
+    ;(this.#ui.addAll as HTMLElement).hidden = ![...seen].some(sku => this.#articles[sku]?.orderable)
     if (focused && focusedSku !== undefined) {
       const row = [...box.querySelectorAll<HTMLElement>('.article')].find(candidate => candidate.dataset.sku === focusedSku)
-      row?.querySelector<HTMLElement>(focused.classList.contains('icon') ? '.icon' : '.article__text')?.focus({ preventScroll: true })
+      row?.querySelector<HTMLElement>(focusedPart)?.focus({ preventScroll: true })
     }
     this.#layout()
   }
 
-  #row(sku: string, page: number): HTMLElement {
+  #row(sku: string, page: number, typed?: string): HTMLElement {
+    const t = this.#t
     const article = this.#articles[sku] ?? {}
+    const step = article.step ?? 1
+    const quantity = h('input', { 'class': 'quantity', 'type': 'number', 'min': step, 'step': step, 'value': step, 'aria-label': `${t.quantity}: ${article.name ?? sku}` })
+    if (typed) quantity.value = typed
     const row = h('div', { 'class': 'article', 'data-sku': sku },
       this.#image(article),
       h('button', { type: 'button', class: 'article__text', onclick: () => this.#openArticle(sku, page) },
-        h('strong', {}, article.name ?? `${this.#t.article} ${sku}`), h('small', {}, sku), article.price && h('span', {}, article.price)),
-      article.orderable && h('button', {
-        'type': 'button', 'class': 'icon', 'aria-label': `${this.#t.add}: ${article.name ?? sku}`, 'title': this.#t.add,
-        'onclick': () => this.#emit('add-to-cart', { sku, quantity: article.step ?? 1, page }),
-      }, icon('cart')))
+        h('small', {}, sku), h('strong', {}, article.name ?? `${t.article} ${sku}`)),
+      article.price ? h('span', { class: 'article__price' }, article.price) : h('span'),
+      article.orderable && h('div', { class: 'article__buy' }, quantity,
+        h('button', {
+          'type': 'button', 'class': 'button button--small', 'aria-label': `${t.add}: ${article.name ?? sku}`,
+          'onclick': () => this.#emit('add-to-cart', { sku, quantity: this.#amount(quantity, step), page }),
+        }, t.addShort)))
     row.addEventListener('mouseenter', () => this.#hot(sku, true))
     row.addEventListener('mouseleave', () => this.#hot(sku, false))
     return row
+  }
+
+  /** What a quantity field says, as a whole number of steps and at least one step. */
+  #amount(input: HTMLInputElement, step: number): number {
+    const asked = Number(input.value)
+    return Number.isFinite(asked) && asked > 0 ? Math.max(step, Math.ceil(asked / step) * step) : step
+  }
+
+  #addAll(): void {
+    const items: CartLine[] = []
+    for (const row of this.#ui.articles?.querySelectorAll<HTMLElement>('.article') ?? []) {
+      const sku = row.dataset.sku as string
+      const article = this.#articles[sku]
+      if (!article?.orderable) continue
+      const page = Number(row.closest<HTMLElement>('[data-group]')?.dataset.group)
+      const input = row.querySelector<HTMLInputElement>('.quantity')
+      items.push({ sku, quantity: input ? this.#amount(input, article.step ?? 1) : article.step ?? 1, page })
+    }
+    if (!items.length) return
+    this.#emit('add-many-to-cart', { items })
+  }
+
+  /** Lists every page that carries the number, and lights it up there. */
+  #searchCatalogue(sku: string): void {
+    this.#closePop()
+    const query = this.#ui.query as HTMLInputElement | undefined
+    if (query) query.value = sku
+    this.#openTab('search')
+    void this.search(sku)
   }
 
   #image(article: Article): HTMLElement {
@@ -744,22 +859,29 @@ export class RxFlipbook extends Base {
     const article = this.#articles[mark.sku] ?? {}
     const step = article.step ?? 1
     const quantity = h('input', { 'class': 'quantity', 'type': 'number', 'min': step, 'step': step, 'value': step, 'aria-label': t.quantity })
+    const item = (name: IconName, label: string, hint: string | undefined, run: () => void, extra = '') =>
+      h('button', { type: 'button', class: `pop__item ${extra}`, onclick: run }, icon(name), h('span', {}, h('strong', {}, label), hint && h('small', {}, hint)))
     const pop = h('div', { 'class': 'pop', 'role': 'dialog', 'aria-label': article.name ?? mark.sku },
       h('div', { class: 'pop__head' }, this.#image(article),
-        h('div', { class: 'article__text' }, h('strong', {}, article.name ?? `${t.article} ${mark.sku}`), h('small', {}, mark.sku)),
+        h('div', { class: 'article__text' }, h('small', {}, `${t.number} ${mark.sku} · ${t.page} ${mark.page}`), h('strong', {}, article.name ?? `${t.article} ${mark.sku}`)),
         h('button', { 'type': 'button', 'class': 'icon', 'aria-label': t.close, 'onclick': () => this.#closePop(true) }, icon('close'))),
       article.price && h('p', { class: 'pop__price' }, article.price),
       article.availability && h('p', { class: article.available ? 'available' : '' }, article.availability),
-      h('div', { class: 'pop__actions' },
-        article.orderable && quantity,
-        article.orderable && h('button', {
-          type: 'button', class: 'button',
-          onclick: () => {
-            this.#emit('add-to-cart', { sku: mark.sku, quantity: Math.max(step, Number(quantity.value) || step), page: mark.page })
-            this.#closePop(true)
-          },
-        }, icon('cart'), t.add),
-        h('button', { type: 'button', class: 'button button--quiet', onclick: () => this.#openArticle(mark.sku, mark.page) }, t.open)))
+      h('div', { class: 'pop__menu' },
+        item('open', t.open, t.openHint, () => this.#openArticle(mark.sku, mark.page), 'pop__item--main'),
+        article.orderable && h('div', { class: 'pop__item pop__item--cart' }, icon('cart'), h('span', {}, h('strong', {}, t.add)), quantity,
+          h('button', {
+            type: 'button', class: 'button',
+            onclick: () => {
+              this.#emit('add-to-cart', { sku: mark.sku, quantity: this.#amount(quantity, step), page: mark.page })
+              this.#closePop(true)
+            },
+          }, t.addShort)),
+        ...this.#actions.map(action => item(action.icon ?? 'link', action.label, action.hint, () => {
+          this.#emit('article-action', { id: action.id, sku: mark.sku, page: mark.page })
+          this.#closePop(true)
+        })),
+        item('book', t.searchCatalogue, t.searchCatalogueHint, () => this.#searchCatalogue(mark.sku))))
     const stage = this.#ui.stage as HTMLElement
     stage.append(pop)
     const area = stage.getBoundingClientRect()
@@ -771,7 +893,7 @@ export class RxFlipbook extends Base {
     pop.style.top = `${top}px`
     this.#ui.pop = pop
     this.#popMark = mark
-    pop.querySelector<HTMLElement>('.button')?.focus({ preventScroll: true })
+    pop.querySelector<HTMLElement>('.pop__item--main')?.focus({ preventScroll: true })
   }
 
   /** Its article became known while it was open. */

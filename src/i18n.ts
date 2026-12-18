@@ -11,6 +11,9 @@ const en = {
   searching: 'Searching …', result: 'result', results: 'results', noResults: 'Nothing found.', searchFailed: 'Not all pages could be searched. Please try again.', contentsFailed: 'The table of contents could not be loaded.', loading: 'Loading …',
   errorLoad: 'The document could not be loaded.', errorForbidden: 'You cannot view this document.', retry: 'Try again',
   document: 'Document',
+  number: 'Art. no.', openHint: 'Price, availability, order', searchCatalogue: 'Search the catalogue', searchCatalogueHint: 'all pages with this number',
+  addShort: 'Add', addAll: 'Add all to cart', addedAll: 'Added to the cart', savePages: 'Save pages', pagesSaved: 'Pages saved',
+  listRight: 'List on the right', listBottom: 'List below', count: 'articles',
 }
 type Messages = typeof en
 
@@ -27,6 +30,9 @@ const de: Messages = {
   searching: 'Suche läuft …', result: 'Treffer', results: 'Treffer', noResults: 'Nichts gefunden.', searchFailed: 'Nicht alle Seiten konnten durchsucht werden. Bitte erneut versuchen.', contentsFailed: 'Das Inhaltsverzeichnis konnte nicht geladen werden.', loading: 'Wird geladen …',
   errorLoad: 'Das Dokument konnte nicht geladen werden.', errorForbidden: 'Sie können dieses Dokument nicht ansehen.', retry: 'Erneut versuchen',
   document: 'Dokument',
+  number: 'Art.-Nr.', openHint: 'Preis, Verfügbarkeit, Warenkorb', searchCatalogue: 'Im Katalog suchen', searchCatalogueHint: 'alle Seiten mit dieser Nummer',
+  addShort: 'Hinzufügen', addAll: 'Alle in den Warenkorb', addedAll: 'In den Warenkorb gelegt', savePages: 'Seiten merken', pagesSaved: 'Seiten gemerkt',
+  listRight: 'Liste rechts', listBottom: 'Liste unten', count: 'Artikel',
 }
 
 export function messages(lang: string | null | undefined): Messages {

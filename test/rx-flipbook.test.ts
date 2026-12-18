@@ -216,12 +216,64 @@ describe('articles', () => {
     for (const name of ['pointerdown', 'pointerup']) element.dispatchEvent(new MouseEvent(name, { bubbles: true, composed: true, clientX: 5, clientY: 5 }))
   }
 
-  it('lists each article of the open pages once, by family', async () => {
+  it('lists each article of the open pages once, by page and family', async () => {
     const element = await open({ page: '2' }, withArticles)
     expect(all(element, '.article').map(row => row.dataset.sku)).toEqual(['100', '200'])
-    expect(all(element, '.family').map(heading => heading.textContent)).toEqual(['Serie A', 'More articles'])
+    expect(all(element, '.page-group__head').map(head => head.textContent)).toEqual(['Page 21 articles', 'Page 31 articles'])
+    expect(all(element, '.family').map(heading => heading.textContent)).toEqual(['Serie A'])
+    expect($(element, '.list .count').textContent).toBe('2')
     element.goTo(20)
     expect(all(element, '.article')).toHaveLength(0)
+  })
+
+  it('adds a row with its quantity, and all rows at once', async () => {
+    const element = await open({ page: '2' }, (viewer) => {
+      withArticles(viewer)
+      viewer.articles = { ...viewer.articles, 200: { name: 'Dose', orderable: true } }
+    })
+    const quantity = $<HTMLInputElement>(element, '.article[data-sku="100"] .quantity')
+    quantity.value = '7'
+    const one = event(element, 'add-to-cart')
+    $(element, '.article[data-sku="100"] .article__buy .button').click()
+    expect((await one).detail).toEqual({ sku: '100', quantity: 10, page: 2 })
+    const many = event(element, 'add-many-to-cart')
+    $(element, '.list__tools .button').click()
+    expect((await many).detail.items).toEqual([{ sku: '100', quantity: 10, page: 2 }, { sku: '200', quantity: 1, page: 3 }])
+  })
+
+  it('offers the host\'s actions and a search for the number in its box', async () => {
+    const element = await open({ page: '2' }, (viewer) => {
+      withArticles(viewer)
+      viewer.actions = [{ id: 'mail', label: 'Request by e-mail', hint: 'to orders@example.com', icon: 'mail' }, { id: 'broken' } as never]
+    })
+    tap($(element, '.mark[data-sku="100"]'))
+    expect($(element, '.pop__head small').textContent).toBe('Art. no. 100 · Page 2')
+    expect(all(element, '.pop__item').map(item => item.querySelector('strong')?.textContent))
+      .toEqual(['View article', 'Add to cart', 'Request by e-mail', 'Search the catalogue'])
+    const chosen = event(element, 'article-action')
+    all(element, '.pop__item')[2]?.click()
+    expect((await chosen).detail).toEqual({ id: 'mail', sku: '100', page: 2 })
+    tap($(element, '.mark[data-sku="100"]'))
+    all(element, '.pop__item').at(-1)?.click()
+    expect($<HTMLInputElement>(element, '.query input').value).toBe('100')
+    expect($(element, '[data-tab=search]').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('puts the list below on request and keeps the choice', async () => {
+    const element = await open({ page: '2' }, withArticles)
+    expect($(element, '.root').classList.contains('root--bottom')).toBe(false)
+    $(element, '[data-position=bottom]').click()
+    expect($(element, '.root').classList.contains('root--bottom')).toBe(true)
+    element.remove()
+    const again = await open({ page: '2', 'list-position': 'right' }, withArticles)
+    expect(again.listPosition).toBe('bottom')
+  })
+
+  it('saves the open pages from the list', async () => {
+    const element = await open({ page: '2' }, withArticles)
+    $(element, '.list__tools .pill').click()
+    expect($(element, '.icon--star').getAttribute('aria-pressed')).toBe('true')
+    expect($(element, '.list__tools .pill').textContent).toBe('Pages saved')
   })
 
   it('shows names as text, never as markup', async () => {
