@@ -30,9 +30,10 @@ export interface Article {
 }
 
 /**
- * A further choice in the box of an article, offered by the host: a request by
- * e-mail, a search in the shop. The viewer only shows it and reports the choice
- * with `article-action`.
+ * A further choice for an article, offered by the host: a request by e-mail, a
+ * search in the shop, a shopping list. The viewer only shows it and reports the
+ * choice with `article-action`. It stands in the box of an article and, on
+ * request, in the list.
  */
 export interface ArticleAction {
   /** Comes back with the event. */
@@ -40,10 +41,16 @@ export interface ArticleAction {
   label: string
   /** A second, quieter line, for example the address a request goes to. */
   hint?: string
-  icon?: 'search' | 'mail' | 'link' | 'cart' | 'tag' | 'book'
+  icon?: 'search' | 'mail' | 'link' | 'cart' | 'tag' | 'book' | 'list'
+  /** Also a button in every row of the article list. */
+  inList?: boolean
+  /** Also a button above the list, with this text, for all articles of the open pages. */
+  allLabel?: string
+  /** Whether it is offered for this article. Default: for every one. */
+  offered?: (sku: string) => boolean
 }
 
-/** An article to put into the cart, with its quantity. */
+/** An article with the quantity the reader entered. */
 export interface CartLine { sku: string, quantity: number, page: number }
 
 export interface Manifest {
@@ -67,8 +74,10 @@ export interface FlipbookEvents {
   'add-to-cart': CartLine
   /** "Add all to cart" in the list: every orderable article of the open pages. */
   'add-many-to-cart': { items: CartLine[] }
-  /** One of the host's `actions` was chosen in the box of an article. */
-  'article-action': { id: string, sku: string, page: number }
+  /** One of the host's `actions` was chosen for an article. */
+  'article-action': { id: string } & CartLine
+  /** One of the host's `actions` was chosen for all articles of the open pages that it is offered for. */
+  'article-action-many': { id: string, items: CartLine[] }
   'mark-select': { mark: Mark }
   'mark-create': { page: number } & Rect
   'error': { reason: 'load' | 'format' | 'forbidden' }

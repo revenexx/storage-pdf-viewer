@@ -254,7 +254,7 @@ All of them may change at any time.
 | `src`, `mode`, `flip`, `target` | `string` | The attributes of the same name. Setting one sets the attribute. |
 | `editable` | `boolean` | The attribute `editable`. |
 | `listPosition` | `'right' \| 'bottom'` | Where the list stands now. Setting it sets the attribute `list-position`. |
-| `actions` | `ArticleAction[]` | Further choices in the box of an article, see [Articles on the page](#articles-on-the-page). |
+| `actions` | `ArticleAction[]` | Further choices for an article, see [Articles on the page](#articles-on-the-page). |
 
 You can set them before or after the element is in the page. Without `linkFor`, a viewer opens the page
 its own copied links name (`#p=50`). That wins over `page`.
@@ -277,7 +277,8 @@ All events bubble and cross shadow roots. The data is in `event.detail`.
 | `article-open` | `sku`, `page`, `url` | The reader wants to see an article. Then `url` is opened, unless you call `preventDefault()`. |
 | `add-to-cart` | `sku`, `quantity`, `page` | The reader wants to buy it. The viewer does nothing else, the cart is yours. |
 | `add-many-to-cart` | `items`: `{ sku, quantity, page }[]` | "Add all to cart" in the list: every orderable article of the open pages, with the quantity in its row. |
-| `article-action` | `id`, `sku`, `page` | The reader chose one of your `actions` in the box of an article. |
+| `article-action` | `id`, `sku`, `quantity`, `page` | The reader chose one of your `actions` for an article. |
+| `article-action-many` | `id`, `items`: `{ sku, quantity, page }[]` | The reader chose one of your `actions` for all articles of the open pages. |
 | `mark-select` | `mark` | Editing: a mark was clicked. |
 | `mark-create` | `page`, `x`, `y`, `w`, `h` | Editing: a mark was drawn. |
 | `error` | `reason` | `load`, `format` or `forbidden`. The viewer shows a message and, where it helps, a retry button. |
@@ -342,7 +343,22 @@ viewer.addEventListener('article-action', ({ detail }) => {
 })
 ```
 
-`icon` is one of `search`, `mail`, `link`, `cart`, `tag`, `book`.
+`icon` is one of `search`, `mail`, `link`, `cart`, `tag`, `book`, `list`.
+
+An action can stand in the list as well, for example a shopping list. `inList` puts a button into every
+row, `allLabel` one above the list for all articles of the open pages. `offered` says for which
+articles; it is asked again whenever `articles` or `actions` are set:
+
+```ts
+viewer.actions = [{
+  id: 'list', label: 'Put on a list', icon: 'list',
+  inList: true,
+  allLabel: 'All on a list',
+  offered: sku => sku in viewer.articles,
+}]
+viewer.addEventListener('article-action', ({ detail }) => lists.add([detail]))         // one, with its quantity
+viewer.addEventListener('article-action-many', ({ detail }) => lists.add(detail.items)) // all of them
+```
 
 ## Private files
 
