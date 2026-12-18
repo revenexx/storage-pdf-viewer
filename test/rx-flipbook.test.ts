@@ -163,6 +163,31 @@ describe('the host', () => {
     expect(all(element, '.mark')).toHaveLength(1)
   })
 
+  it('may set src and the other attributes as properties', async () => {
+    const element = await open()
+    const loaded = event(element, 'ready')
+    element.src = 'https://cdn.test/other.pdf'
+    await loaded
+    expect(element.getAttribute('src')).toBe('https://cdn.test/other.pdf')
+    expect(requests.at(-1)?.pathname).toBe('/other.pdf')
+    element.mode = 'single'
+    element.editable = true
+    expect([element.getAttribute('mode'), element.hasAttribute('editable'), element.pages]).toEqual(['single', true, [1]])
+    element.editable = false
+    element.target = ''
+    expect([element.hasAttribute('editable'), element.hasAttribute('target')]).toEqual([false, false])
+  })
+
+  it('takes src set as a property before the element is defined', async () => {
+    const element = document.createElement('rx-flipbook-early') as RxFlipbook
+    Object.assign(element, { src: 'https://cdn.test/early.pdf', flip: 'off' })
+    document.body.append(element)
+    const ready = event(element, 'ready')
+    customElements.define('rx-flipbook-early', class extends RxFlipbook {})
+    await ready
+    expect(element.getAttribute('src')).toBe('https://cdn.test/early.pdf')
+  })
+
   it('may set articles without taking the focus away', async () => {
     const element = await open({ page: '2' }, (viewer) => { viewer.marks = [{ page: 2, sku: '1', x: 0, y: 0, w: 0.1, h: 0.1 }] })
     const focused = () => element.shadowRoot?.activeElement as HTMLElement
