@@ -1,6 +1,6 @@
 {
   "name": "@revenexx/storage-pdf-viewer",
-  "version": "0.1.1",
+  "version": "0.2.0",
   "description": "Framework-agnostic <rx-flipbook> web component: a PDF from revenexx storage as a flipbook, with search, article marks and an article list.",
   "type": "module",
   "license": "MIT",
