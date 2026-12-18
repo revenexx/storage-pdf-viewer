@@ -238,6 +238,7 @@ All of them may change at any time.
 | `lang` | language of the page | `en` or `de`. |
 | `storage-key` | the address | Name under which the reader's saved pages are kept in the browser. |
 | `editable` | off | Marks can be drawn and selected, see [Recipes](./docs/recipes.md#let-someone-correct-the-marks). |
+| `list-position` | `right` | Where the article list stands: `right` or `bottom`. The reader can switch it in the list; that choice is kept in the browser and wins. |
 
 ## Properties
 
@@ -252,6 +253,8 @@ All of them may change at any time.
 | `pageCount` | `number` | Read only, `0` until `ready`. |
 | `src`, `mode`, `flip`, `target` | `string` | The attributes of the same name. Setting one sets the attribute. |
 | `editable` | `boolean` | The attribute `editable`. |
+| `listPosition` | `'right' \| 'bottom'` | Where the list stands now. Setting it sets the attribute `list-position`. |
+| `actions` | `ArticleAction[]` | Further choices in the box of an article, see [Articles on the page](#articles-on-the-page). |
 
 You can set them before or after the element is in the page. Without `linkFor`, a viewer opens the page
 its own copied links name (`#p=50`). That wins over `page`.
@@ -273,6 +276,8 @@ All events bubble and cross shadow roots. The data is in `event.detail`.
 | `ready` | `pageCount` | The document is shown. |
 | `article-open` | `sku`, `page`, `url` | The reader wants to see an article. Then `url` is opened, unless you call `preventDefault()`. |
 | `add-to-cart` | `sku`, `quantity`, `page` | The reader wants to buy it. The viewer does nothing else, the cart is yours. |
+| `add-many-to-cart` | `items`: `{ sku, quantity, page }[]` | "Add all to cart" in the list: every orderable article of the open pages, with the quantity in its row. |
+| `article-action` | `id`, `sku`, `page` | The reader chose one of your `actions` in the box of an article. |
 | `mark-select` | `mark` | Editing: a mark was clicked. |
 | `mark-create` | `page`, `x`, `y`, `w`, `h` | Editing: a mark was drawn. |
 | `error` | `reason` | `load`, `format` or `forbidden`. The viewer shows a message and, where it helps, a retry button. |
@@ -316,7 +321,28 @@ viewer.addEventListener('page-change', async ({ detail }) => {
 })
 
 viewer.addEventListener('add-to-cart', ({ detail }) => cart.add(detail.sku, detail.quantity))
+viewer.addEventListener('add-many-to-cart', ({ detail }) => cart.addAll(detail.items))
 ```
+
+The list shows the articles of the open pages by page, and within a page by family. Each orderable
+article has a quantity and "Add"; "Add all to cart" sends every orderable one at once.
+
+The box of an article, opened from its mark, offers "View article", the cart, a search for the
+number in the whole catalogue, and whatever you add. Your choices only arrive as an event, so the
+viewer needs no address of yours:
+
+```ts
+viewer.actions = [
+  { id: 'shop-search', label: 'Search the shop', icon: 'search' },
+  { id: 'mail', label: 'Request by e-mail', hint: 'to orders@example.com', icon: 'mail' },
+]
+viewer.addEventListener('article-action', ({ detail }) => {
+  if (detail.id === 'shop-search') location.href = `/search?q=${encodeURIComponent(detail.sku)}`
+  if (detail.id === 'mail') location.href = `mailto:orders@example.com?subject=${encodeURIComponent(detail.sku)}`
+})
+```
+
+`icon` is one of `search`, `mail`, `link`, `cart`, `tag`, `book`.
 
 ## Private files
 
