@@ -252,11 +252,49 @@ describe('articles', () => {
       .toEqual(['View article', 'Add to cart', 'Request by e-mail', 'Search the catalogue'])
     const chosen = event(element, 'article-action')
     all(element, '.pop__item')[2]?.click()
-    expect((await chosen).detail).toEqual({ id: 'mail', sku: '100', page: 2 })
+    expect((await chosen).detail).toEqual({ id: 'mail', sku: '100', quantity: 5, page: 2 })
     tap($(element, '.mark[data-sku="100"]'))
     all(element, '.pop__item').at(-1)?.click()
     expect($<HTMLInputElement>(element, '.query input').value).toBe('100')
     expect($(element, '[data-tab=search]').getAttribute('aria-selected')).toBe('true')
+  })
+
+  it('offers an action of the host in the rows and for all articles, where the host says so', async () => {
+    const element = await open({ page: '2' }, (viewer) => {
+      withArticles(viewer)
+      viewer.marks = [...marks, { page: 3, sku: '999', x: 0.1, y: 0.5, w: 0.1, h: 0.02 }]
+      viewer.actions = [
+        { id: 'list', label: 'On a list', allLabel: 'All on a list', icon: 'list', inList: true, offered: sku => sku in viewer.articles },
+        { id: 'mail', label: 'Request by e-mail' },
+      ]
+    })
+    expect(all(element, '.article__action').map(button => button.closest<HTMLElement>('.article')?.dataset.sku)).toEqual(['100', '200'])
+    $<HTMLInputElement>(element, '.article[data-sku="100"] .quantity').value = '7'
+    const one = event(element, 'article-action')
+    $(element, '.article[data-sku="100"] .article__action').click()
+    expect((await one).detail).toEqual({ id: 'list', sku: '100', quantity: 10, page: 2 })
+    // Cannot be ordered, but can be noted.
+    expect($(element, '.article[data-sku="200"] .quantity')).toBeNull()
+    const many = event(element, 'article-action-many')
+    expect(all(element, '.list__actions .pill').map(button => button.textContent)).toEqual(['All on a list'])
+    $(element, '.list__actions .pill').click()
+    expect((await many).detail).toEqual({ id: 'list', items: [{ sku: '100', quantity: 10, page: 2 }, { sku: '200', quantity: 1, page: 3 }] })
+    tap($(element, '.mark[data-sku="999"]'))
+    expect(all(element, '.pop__item strong').map(label => label.textContent)).not.toContain('On a list')
+    element.goTo(20)
+    expect($(element, '.list__actions .pill').hidden).toBe(true)
+  })
+
+  it('keeps the focus on an action and takes actions away again', async () => {
+    const element = await open({ page: '2' }, (viewer) => {
+      withArticles(viewer)
+      viewer.actions = [{ id: 'list', label: 'On a list', allLabel: 'All', inList: true }]
+    })
+    $(element, '.article[data-sku="200"] .article__action').focus()
+    element.articles = { ...element.articles, 200: { name: 'Dose' } }
+    expect(element.shadowRoot?.activeElement?.getAttribute('aria-label')).toBe('On a list: Dose')
+    element.actions = []
+    expect(all(element, '.article__action, .list__actions .pill')).toHaveLength(0)
   })
 
   it('puts the list below on request and keeps the choice', async () => {

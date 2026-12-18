@@ -84,6 +84,7 @@ h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 .seg[aria-pressed=true]{background:var(--_surface);color:var(--_text);box-shadow:0 1px 3px rgba(0,0,0,.15)}
 .list__tools{display:flex;flex-wrap:wrap;gap:8px;padding:10px 12px 0;flex:none}
 .pill{display:inline-flex;align-items:center;gap:6px;min-height:32px;padding:0 12px;border-radius:16px;border:1px solid var(--_line)}
+.list__actions{display:contents}
 .pill svg{width:16px;height:16px}
 .pill[aria-pressed=true] svg{fill:currentColor}
 .button--small{min-height:32px;padding:0 12px}
@@ -108,6 +109,9 @@ h2,h3,p,ul{margin:0;padding:0}ul{list-style:none}
 .article__price{font-size:12px;color:var(--_muted);text-align:right;align-self:start}
 .article__buy{grid-column:2 / -1;display:flex;justify-content:flex-end;gap:6px}
 .article__buy .quantity{height:32px;width:56px}
+.article__action{width:32px;height:32px;color:var(--_muted)}
+.article__action:hover{color:var(--_text)}
+.article__action svg{width:18px;height:18px}
 .available{color:#1a7f37}
 .pop{position:absolute;z-index:6;width:340px;max-width:calc(100% - 16px);background:var(--_surface);border-radius:var(--_radius);box-shadow:0 8px 30px rgba(0,0,0,.22);padding:14px;display:grid;gap:10px}
 .pop__head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:10px;align-items:start}

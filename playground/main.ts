@@ -17,10 +17,11 @@ viewer.addEventListener('page-change', (event) => {
 viewer.addEventListener('add-to-cart', event => console.log('to the cart', event.detail.sku, event.detail.quantity))
 viewer.addEventListener('add-many-to-cart', event => console.log('to the cart', event.detail.items))
 
-// 4. Further choices in the box of an article; the host decides what they do.
+// 4. Further choices for an article; the host decides what they do.
 viewer.actions = [
   { id: 'shop-search', label: 'Search the shop', icon: 'search' },
   { id: 'mail', label: 'Request by e-mail', hint: 'to orders@example.com', icon: 'mail' },
+  { id: 'list', label: 'Put on a list', allLabel: 'All on a list', icon: 'list', inList: true, offered: sku => sku in viewer.articles },
 ]
 viewer.addEventListener('article-action', (event) => {
   if (event.detail.id === 'mail') window.location.href = `mailto:orders@example.com?subject=${encodeURIComponent(event.detail.sku)}`
@@ -36,7 +37,7 @@ viewer.addEventListener('mark-select', (event) => {
 
 // Everything below belongs to the playground itself.
 const log = document.querySelector('#log')!
-const names: (keyof FlipbookEvents)[] = ['ready', 'page-change', 'article-open', 'add-to-cart', 'add-many-to-cart', 'article-action', 'mark-select', 'mark-create', 'error']
+const names: (keyof FlipbookEvents)[] = ['ready', 'page-change', 'article-open', 'add-to-cart', 'add-many-to-cart', 'article-action', 'article-action-many', 'mark-select', 'mark-create', 'error']
 for (const name of names) viewer.addEventListener(name, event => log.prepend(`${name} ${JSON.stringify((event as CustomEvent).detail)}\n`))
 
 const options = document.querySelector<HTMLFormElement>('#options')!
