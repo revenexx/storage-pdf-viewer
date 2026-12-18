@@ -115,6 +115,24 @@ export class RxFlipbook extends Base {
   get page(): number { return this.#page }
   set page(page: number) { this.goTo(page) }
 
+  // The attributes as properties, so a framework that sets properties (Vue,
+  // React 19, lit) reaches them too. Each one only writes its attribute.
+  get src(): string { return this.getAttribute('src') ?? '' }
+  set src(src: string) { this.#reflect('src', src) }
+  get mode(): string { return this.getAttribute('mode') ?? 'spread' }
+  set mode(mode: string) { this.#reflect('mode', mode) }
+  get flip(): string { return this.getAttribute('flip') ?? 'on' }
+  set flip(flip: string) { this.#reflect('flip', flip) }
+  get target(): string { return this.getAttribute('target') ?? '' }
+  set target(target: string) { this.#reflect('target', target) }
+  get editable(): boolean { return this.#editable }
+  set editable(editable: boolean) { this.toggleAttribute('editable', Boolean(editable)) }
+
+  #reflect(name: string, value: string | null | undefined): void {
+    if (value === null || value === undefined || value === '') this.removeAttribute(name)
+    else this.setAttribute(name, String(value))
+  }
+
   get pageCount(): number { return this.#source?.manifest?.page_count ?? 0 }
 
   /** The pages that are open, one or two. */
@@ -194,7 +212,7 @@ export class RxFlipbook extends Base {
 
   connectedCallback(): void {
     // What the host set before the element was defined hides our setters.
-    for (const name of ['marks', 'articles', 'page'] as const) {
+    for (const name of ['src', 'mode', 'flip', 'target', 'editable', 'marks', 'articles', 'page'] as const) {
       const own = Object.getOwnPropertyDescriptor(this, name)
       if (!own) continue
       delete (this as Partial<RxFlipbook>)[name]

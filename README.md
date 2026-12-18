@@ -250,6 +250,8 @@ All of them may change at any time.
 | `page` | `number` | The open page. Setting it goes there. |
 | `pages` | `number[]` | The open pages, one or two. Read only. |
 | `pageCount` | `number` | Read only, `0` until `ready`. |
+| `src`, `mode`, `flip`, `target` | `string` | The attributes of the same name. Setting one sets the attribute. |
+| `editable` | `boolean` | The attribute `editable`. |
 
 You can set them before or after the element is in the page. Without `linkFor`, a viewer opens the page
 its own copied links name (`#p=50`). That wins over `page`.
